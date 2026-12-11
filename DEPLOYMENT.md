@@ -12,7 +12,7 @@ Budget about 20 minutes. Do the steps in order: the frontend needs the backend's
 
 ## 1. Supabase: create the database
 
-1. Create a project at https://supabase.com/dashboard. Pick a region close to your customers and to your Vercel region (for example Frankfurt, `eu-central-1`, for Kosovo). **Save the database password.**
+1. Create a project at https://supabase.com/dashboard. Pick a region close to your customers. `backend/vercel.json` and `frontend/vercel.json` run the app in London (`lhr1`); if your database is elsewhere, change `regions` in both to the nearest Vercel region (e.g. `fra1` for Frankfurt). **Save the database password.**
 2. Open **Connect** (top bar), then **ORMs → Prisma**, or the **Connection string** tab. You need two strings:
 
    | Name           | Which Supabase string                 | Port   | Used by                                 |
