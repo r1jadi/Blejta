@@ -1,6 +1,10 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { PrismaService } from './prisma.service';
+import { APP_GUARD } from '@nestjs/core';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { envValidationSchema } from './config/env.validation';
+import { PrismaModule } from './prisma/prisma.module';
+import { HealthController } from './health/health.controller';
 import { ProductsModule } from './products/products.module';
 import { OrdersModule } from './orders/orders.module';
 import { AuthModule } from './auth/auth.module';
@@ -11,16 +15,21 @@ import { UsersModule } from './users/users.module';
 @Module({
   imports: [
     ConfigModule.forRoot({
-      envFilePath: ['.env', '../.env', '../../.env'], // Look for .env in current dir, parent, and grandparent
       isGlobal: true,
+      envFilePath: ['.env'],
+      validationSchema: envValidationSchema,
     }),
-    ProductsModule,
-    OrdersModule,
+    // Default: 120 requests per minute per IP. Auth routes set stricter limits.
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 120 }]),
+    PrismaModule,
     AuthModule,
-    PaymentsModule,
+    ProductsModule,
     CartModule,
+    OrdersModule,
+    PaymentsModule,
     UsersModule,
   ],
-  providers: [PrismaService],
+  controllers: [HealthController],
+  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
 export class AppModule {}

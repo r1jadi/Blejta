@@ -138,20 +138,12 @@ export class EmailService implements OnModuleInit {
   /**
    * Send password reset email
    */
-  async sendPasswordResetEmail(email: string, resetToken: string, resetUrl: string) {
+  async sendPasswordResetEmail(email: string, resetUrl: string) {
     const subject = 'Reset Your Password';
     const html = this.getPasswordResetEmailTemplate(resetUrl);
 
-    // If transporter is not configured, log to console (development mode)
     if (!this.transporter) {
-      this.logger.log(`Password reset requested for: ${email}`);
-      this.logger.log(`Reset token: ${resetToken}`);
-      this.logger.log(`Reset URL: ${resetUrl}`);
-      console.log('\n=== PASSWORD RESET EMAIL ===');
-      console.log(`To: ${email}`);
-      console.log(`Subject: ${subject}`);
-      console.log(`Reset Link: ${resetUrl}`);
-      console.log('===========================\n');
+      this.logToConsole(email, subject, resetUrl);
       return { success: true, sent: false, mode: 'console' };
     }
 
@@ -166,19 +158,23 @@ export class EmailService implements OnModuleInit {
       this.logger.log(`Password reset email sent successfully to ${email} (MessageId: ${info.messageId})`);
       return { success: true, sent: true, messageId: info.messageId };
     } catch (error: any) {
-      const errorMessage = error?.message || error?.toString() || 'Unknown error';
-      this.logger.error(`Failed to send password reset email to ${email}:`, errorMessage);
-      
-      // Fallback to console logging if email sending fails
-      this.logger.warn('Falling back to console logging...');
-      console.log('\n=== PASSWORD RESET EMAIL (FALLBACK) ===');
-      console.log(`To: ${email}`);
-      console.log(`Subject: ${subject}`);
-      console.log(`Reset Link: ${resetUrl}`);
-      console.log('========================================\n');
-      
+      const errorMessage = error?.message || String(error);
+      this.logger.error(`Failed to send password reset email to ${email}: ${errorMessage}`);
+      this.logToConsole(email, subject, resetUrl);
       return { success: false, sent: false, error: errorMessage, mode: 'console' };
     }
+  }
+
+  /**
+   * Development fallback when no mail provider is configured.
+   * Reset links are credentials, so they are never printed in production.
+   */
+  private logToConsole(email: string, subject: string, resetUrl: string) {
+    if (this.configService.get('NODE_ENV') === 'production') {
+      this.logger.warn(`Email to ${email} ("${subject}") was not sent: no working email transport.`);
+      return;
+    }
+    this.logger.log(`[dev email] To: ${email} | Subject: ${subject} | Link: ${resetUrl}`);
   }
 
   private getPasswordResetEmailTemplate(resetUrl: string): string {

@@ -1,14 +1,15 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
 import { useAuthStore } from '../../lib/auth-store'
 import useCart from '../../lib/store'
+import { safeNextPath } from '../../lib/safe-redirect'
 
 export default function LoginPage() {
   const router = useRouter()
-  const { user, isAuthenticated, isHydrated, token } = useAuthStore()
+  const { user, isHydrated, token } = useAuthStore()
   const login = useAuthStore(s => s.login)
   const loadFromBackend = useCart(s => s.loadFromBackend)
   const [email, setEmail] = useState('')
@@ -16,67 +17,41 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // Redirect if already logged in
+  const destination = (role: string) =>
+    safeNextPath(new URLSearchParams(window.location.search).get('next')) ?? (role === 'admin' ? '/admin' : '/')
+
+  // Set once the form is submitted, so the "already signed in" check below doesn't also redirect.
+  const submitted = useRef(false)
+
+  // Arrived here already signed in with a valid token? Skip the form.
   useEffect(() => {
-    if (isHydrated && isAuthenticated && user && token) {
-      // Verify token is still valid
-      API.get('/auth/me')
-        .then(() => {
-          // Token is valid, redirect based on role
-          if (user.role === 'admin') {
-            router.push('/admin')
-          } else {
-            router.push('/')
-          }
-        })
-        .catch(() => {
-          // Token invalid, allow login
-        })
-    }
-  }, [isHydrated, isAuthenticated, user, token, router])
+    if (!isHydrated || !user || !token || submitted.current) return
+    const target = destination(user.role) // read ?next= now, before anything navigates
+    API.get('/auth/me')
+      .then(() => {
+        if (!submitted.current) router.replace(target)
+      })
+      .catch(() => {})
+    // Only on first hydration; logging in through the form handles its own redirect.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isHydrated])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    submitted.current = true
     setError('')
     setLoading(true)
 
     try {
       const res = await API.post('/auth/login', { email, password })
       login(res.data.user, res.data.token)
-      
-      // Load cart from backend for regular users (always load, even if empty)
       if (res.data.user.role === 'user') {
         await loadFromBackend()
       }
-      
-      // Wait for Zustand to persist the state to storage
-      // Use a longer delay to ensure storage is written
-      await new Promise(resolve => setTimeout(resolve, 300))
-      
-      // Verify state is persisted by checking storage directly
-      const store = useAuthStore.getState()
-      const targetPath = res.data.user.role === 'admin' ? '/admin' : '/'
-      
-      if (store.user && store.token) {
-        // Verify storage was written
-        const storageKey = 'auth-storage'
-        const storedData = res.data.user.role === 'admin' 
-          ? sessionStorage.getItem(storageKey)
-          : localStorage.getItem(storageKey)
-        
-        if (storedData) {
-          // State is persisted, use router.replace for smooth navigation
-          router.replace(targetPath)
-        } else {
-          // Storage not ready, use hard redirect as fallback
-          window.location.href = targetPath
-        }
-      } else {
-        // State not ready, use hard redirect
-        window.location.href = targetPath
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Login failed. Please check your credentials.')
+      router.replace(destination(res.data.user.role))
+    } catch (err: unknown) {
+      submitted.current = false
+      setError(getErrorMessage(err, 'Login failed. Please check your credentials.'))
       setLoading(false)
     }
   }
@@ -106,7 +81,7 @@ export default function LoginPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="you@example.com"
             />
           </div>
@@ -126,7 +101,7 @@ export default function LoginPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="••••••••"
             />
           </div>
@@ -152,7 +127,7 @@ export default function LoginPage() {
 
         <div className="mt-6 text-center">
           <p className="text-sm text-gray-600">
-            Don't have an account?{' '}
+            Don&apos;t have an account?{' '}
             <Link href="/signup" className="text-primary-600 hover:text-primary-700 font-medium">
               Sign up
             </Link>

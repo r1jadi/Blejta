@@ -1,9 +1,9 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { useAuthStore } from '../../lib/auth-store'
 import AuthGuard from '../../components/AuthGuard'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
 
 export default function ProfilePage() {
   const router = useRouter()
@@ -12,12 +12,19 @@ export default function ProfilePage() {
   const [success, setSuccess] = useState('')
   const [error, setError] = useState('')
   
-  const [formData, setFormData] = useState({
-    email: '',
+  // email stays null until the user edits it, so the field shows the account email by default.
+  const [form, setFormData] = useState<{
+    email: string | null
+    newPassword: string
+    confirmPassword: string
+    currentPassword: string
+  }>({
+    email: null,
     newPassword: '',
     confirmPassword: '',
     currentPassword: '',
   })
+  const formData = { ...form, email: form.email ?? user?.email ?? '' }
 
   const [errors, setErrors] = useState({
     email: '',
@@ -26,11 +33,6 @@ export default function ProfilePage() {
     currentPassword: '',
   })
 
-  useEffect(() => {
-    if (user) {
-      setFormData(prev => ({ ...prev, email: user.email }))
-    }
-  }, [user])
 
   const validateEmail = (email: string) => {
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -60,15 +62,12 @@ export default function ProfilePage() {
     if (!formData.currentPassword) {
       newErrors.currentPassword = 'Current password is required'
       isValid = false
-    } else if (formData.currentPassword.length < 6) {
-      newErrors.currentPassword = 'Current password must be at least 6 characters'
-      isValid = false
     }
 
     // Validate new password if provided
     if (formData.newPassword) {
-      if (formData.newPassword.length < 6) {
-        newErrors.newPassword = 'New password must be at least 6 characters'
+      if (formData.newPassword.length < 8) {
+        newErrors.newPassword = 'New password must be at least 8 characters'
         isValid = false
       }
 
@@ -154,6 +153,7 @@ export default function ProfilePage() {
       // Clear password fields
       setFormData(prev => ({
         ...prev,
+        email: null, // follow the (possibly updated) account email again
         newPassword: '',
         confirmPassword: '',
         currentPassword: '',
@@ -167,7 +167,7 @@ export default function ProfilePage() {
       }
     } catch (err: any) {
       console.error('Update profile error:', err)
-      const errorMessage = err.response?.data?.message || 'Failed to update profile'
+      const errorMessage = getErrorMessage(err, 'Failed to update profile')
       setError(errorMessage)
     } finally {
       setLoading(false)
@@ -176,7 +176,7 @@ export default function ProfilePage() {
 
   return (
     <AuthGuard>
-      <div className="min-h-screen bg-gradient-to-br from-primary-50 via-white to-secondary-50 py-12 px-4 sm:px-6 lg:px-8">
+      <div className="min-h-screen bg-linear-to-br from-primary-50 via-white to-secondary-50 py-12 px-4 sm:px-6 lg:px-8">
         <div className="max-w-md mx-auto">
           <div className="text-center mb-8">
             <h1 className="text-3xl font-bold text-gray-900 mb-2">Edit Profile</h1>
@@ -208,7 +208,7 @@ export default function ProfilePage() {
                   autoComplete="email"
                   value={formData.email}
                   onChange={handleChange}
-                  className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-colors ${
+                  className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-hidden transition-colors ${
                     errors.email ? 'border-red-300 bg-red-50' : 'border-gray-300'
                   }`}
                   placeholder="your.email@example.com"
@@ -233,7 +233,7 @@ export default function ProfilePage() {
                       autoComplete="new-password"
                       value={formData.newPassword}
                       onChange={handleChange}
-                      className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-colors ${
+                      className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-hidden transition-colors ${
                         errors.newPassword ? 'border-red-300 bg-red-50' : 'border-gray-300'
                       }`}
                       placeholder="Leave blank to keep current password"
@@ -254,7 +254,7 @@ export default function ProfilePage() {
                       autoComplete="new-password"
                       value={formData.confirmPassword}
                       onChange={handleChange}
-                      className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-colors ${
+                      className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-hidden transition-colors ${
                         errors.confirmPassword ? 'border-red-300 bg-red-50' : 'border-gray-300'
                       }`}
                       placeholder="Confirm your new password"
@@ -277,7 +277,7 @@ export default function ProfilePage() {
                   autoComplete="current-password"
                   value={formData.currentPassword}
                   onChange={handleChange}
-                  className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-none transition-colors ${
+                  className={`w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500 outline-hidden transition-colors ${
                     errors.currentPassword ? 'border-red-300 bg-red-50' : 'border-gray-300'
                   }`}
                   placeholder="Enter your current password"

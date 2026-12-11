@@ -1,10 +1,10 @@
 'use client'
-import { useState, useEffect } from 'react'
+import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
 
-export default function ResetPasswordPage() {
+function ResetPasswordForm() {
   const router = useRouter()
   const searchParams = useSearchParams()
   const token = searchParams.get('token')
@@ -15,11 +15,7 @@ export default function ResetPasswordPage() {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState(false)
 
-  useEffect(() => {
-    if (!token) {
-      setError('Invalid reset link. Please request a new password reset.')
-    }
-  }, [token])
+  const linkError = token ? '' : 'Invalid reset link. Please request a new password reset.'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -30,8 +26,8 @@ export default function ResetPasswordPage() {
       return
     }
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters long')
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters long')
       return
     }
 
@@ -49,7 +45,7 @@ export default function ResetPasswordPage() {
         router.push('/login')
       }, 2000)
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to reset password. The link may have expired.')
+      setError(getErrorMessage(err, 'Failed to reset password. The link may have expired.'))
     } finally {
       setLoading(false)
     }
@@ -89,9 +85,9 @@ export default function ResetPasswordPage() {
           <p className="text-gray-600">Enter your new password</p>
         </div>
 
-        {error && (
+        {(error || linkError) && (
           <div className="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 text-sm">
-            {error}
+            {error || linkError}
           </div>
         )}
 
@@ -106,11 +102,11 @@ export default function ResetPasswordPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              minLength={8}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="••••••••"
             />
-            <p className="mt-1 text-xs text-gray-500">Must be at least 6 characters</p>
+            <p className="mt-1 text-xs text-gray-500">Must be at least 8 characters</p>
           </div>
 
           <div>
@@ -123,8 +119,8 @@ export default function ResetPasswordPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
-              minLength={6}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              minLength={8}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="••••••••"
             />
           </div>
@@ -155,5 +151,14 @@ export default function ResetPasswordPage() {
         </div>
       </div>
     </div>
+  )
+}
+
+export default function ResetPasswordPage() {
+  // useSearchParams needs a Suspense boundary so the rest of the page can be prerendered.
+  return (
+    <Suspense fallback={null}>
+      <ResetPasswordForm />
+    </Suspense>
   )
 }

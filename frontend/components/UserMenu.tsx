@@ -67,7 +67,7 @@ export default function UserMenu() {
             <p className="text-sm font-medium text-gray-900">{user.name}</p>
             <p className="text-xs text-gray-500">{user.email}</p>
             {user.role === 'admin' && (
-              <span className="inline-block mt-1 px-2 py-0.5 text-xs font-semibold bg-primary-100 text-primary-800 rounded">
+              <span className="inline-block mt-1 px-2 py-0.5 text-xs font-semibold bg-primary-100 text-primary-800 rounded-sm">
                 Admin
               </span>
             )}

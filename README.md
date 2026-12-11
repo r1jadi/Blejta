@@ -1,276 +1,155 @@
-# Blejta — Full Project Scaffold
+# Blejta
 
-> A complete starter project for **Blejta** — Kosovo reseller storefront. Contains frontend (Next.js App Router + Tailwind), backend (NestJS + Prisma + PostgreSQL), and Docker Compose setup.
+Online storefront for **Blejta**, a local reseller in Kosovo. Customers browse products, pick sizes/models/colors, and check out with **card (Stripe)** or **cash on delivery**. Admins manage products, orders and users from a built-in dashboard.
 
-## 🚀 Quick Start
+| Layer    | Stack                                                                  |
+| -------- | ---------------------------------------------------------------------- |
+| Frontend | Next.js 16 (App Router), React 19, Tailwind CSS 4, Zustand 5           |
+| Backend  | NestJS 11, Prisma 7 (`@prisma/adapter-pg`), PostgreSQL                 |
+| Payments | Stripe Payment Element (+ webhooks), cash on delivery                  |
+| Tooling  | TypeScript, ESLint 9, Docker multi-stage images, GitHub Actions CI     |
 
-### Prerequisites
-- Node.js 20+
-- Docker & Docker Compose (optional, for containerized setup)
-- PostgreSQL (if not using Docker)
+## Features
 
-### Option 1: Docker Setup (Recommended)
+- Product catalog with variants: clothing sizes, iPhone models, colors, EU foot sizes
+- Cart that survives page reloads, syncs to your account, and merges a guest cart on login
+- Checkout where **prices and totals are always computed on the server**
+- Card payments with 3-D Secure, confirmed by Stripe webhooks; or cash on delivery
+- Accounts: sign up, login, profile (email/password change), forgot/reset password by email
+- Admin dashboard: products, orders (status, manual orders), users and roles
 
-1. **Start all services:**
-   ```bash
-   docker-compose up --build -d
-   ```
+## Quick start (local development)
 
-2. **Run database migrations:**
-   ```bash
-   docker-compose exec backend npx prisma migrate dev
-   ```
+**Requirements:** Node.js 22 (20.19+ works) and a PostgreSQL database.
 
-3. **Seed the database:**
-   ```bash
-   docker-compose exec backend npm run seed
-   ```
+### 1. Database
 
-4. **Access the application:**
-   - Frontend: http://localhost:3000
-   - Backend API: http://localhost:7058
-   - PostgreSQL: localhost:5432
+Use any PostgreSQL 14+. To run one in Docker:
 
-### Option 2: Local Development
-
-#### Backend Setup
-
-1. **Navigate to backend:**
-   ```bash
-   cd backend
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Set up environment:**
-   ```bash
-   cp .env.example .env
-   # Edit .env with your database URL
-   ```
-
-4. **Set up database:**
-   ```bash
-   # Make sure PostgreSQL is running
-   npx prisma generate
-   npx prisma migrate dev
-   npm run seed
-   ```
-
-5. **Start backend:**
-   ```bash
-   npm run start:dev
-   ```
-
-Backend will run at: http://localhost:7058
-
-#### Frontend Setup
-
-1. **Navigate to frontend:**
-   ```bash
-   cd frontend
-   ```
-
-2. **Install dependencies:**
-   ```bash
-   npm install
-   ```
-
-3. **Set up environment:**
-   ```bash
-   cp .env.example .env.local
-   # Edit .env.local with your API URL
-   ```
-
-4. **Start frontend:**
-   ```bash
-   npm run dev
-   ```
-
-Frontend will run at: http://localhost:3000
-
-## 📁 Project Structure
-
-```
-blejta-root/
-├─ docker-compose.yml
-├─ .gitignore
-├─ README.md
-├─ backend/              # NestJS backend
-│  ├─ src/
-│  │  ├─ main.ts
-│  │  ├─ app.module.ts
-│  │  ├─ prisma.service.ts
-│  │  ├─ products/
-│  │  └─ orders/
-│  ├─ Dockerfile
-│  └─ package.json
-├─ frontend/             # Next.js frontend
-│  ├─ app/
-│  │  ├─ layout.tsx
-│  │  ├─ page.tsx
-│  │  ├─ products/
-│  │  ├─ cart/
-│  │  ├─ checkout/
-│  │  └─ admin/
-│  ├─ components/
-│  ├─ lib/
-│  ├─ Dockerfile
-│  └─ package.json
-└─ backend/prisma/       # Prisma schema and migrations
-   ├─ schema.prisma
-   └─ seed.ts
+```bash
+docker compose up -d postgres   # needs POSTGRES_PASSWORD in the root .env, listens on localhost:5433
 ```
 
-## 🛠️ Tech Stack
+### 2. Backend (http://localhost:7058)
 
-- **Frontend:** Next.js 15 (App Router) + React + TailwindCSS + Zustand
-- **Backend:** NestJS + Prisma ORM + PostgreSQL
-- **Dev Tools:** Docker Compose, TypeScript
-
-## 📋 Features
-
-- ✅ Product browsing and detail pages
-- ✅ Shopping cart with Zustand state management
-- ✅ Checkout flow with Stripe payment integration
-- ✅ Real payment processing with Stripe
-- ✅ Admin dashboard for viewing orders
-- ✅ User authentication & authorization (JWT)
-- ✅ RESTful API for products, orders, and payments
-- ✅ Docker Compose setup for easy development
-
-## 🔧 Available Scripts
-
-### Backend
-- `npm run start:dev` - Start development server
-- `npm run build` - Build for production
-- `npm run prisma:generate` - Generate Prisma client
-- `npm run prisma:migrate` - Run database migrations
-- `npm run seed` - Seed database with sample data
-
-### Frontend
-- `npm run dev` - Start development server
-- `npm run build` - Build for production
-- `npm run start` - Start production server
-
-## 🌐 API Endpoints
-
-### Products
-- `GET /products` - Get all products
-- `GET /products/:id` - Get single product
-
-### Orders
-- `POST /orders` - Create new order
-- `GET /orders` - Get all orders (admin only)
-- `GET /orders/:id` - Get single order
-- `PATCH /orders/:id` - Update order status
-
-### Payments (Stripe)
-- `POST /payments/create-intent` - Create payment intent
-- `POST /payments/confirm` - Confirm payment
-- `POST /payments/webhook` - Stripe webhook handler
-
-### Authentication
-- `POST /auth/register` - Register new user
-- `POST /auth/login` - Login user
-- `GET /auth/me` - Get current user (protected)
-
-## 📝 Environment Variables
-
-### Backend (.env)
-```
-DATABASE_URL=postgresql://postgres:postgres@localhost:5432/blejta?schema=public
-PORT=7058
-JWT_SECRET=your_secret_key
-STRIPE_SECRET_KEY=sk_test_your_stripe_secret_key_here
-STRIPE_WEBHOOK_SECRET=whsec_your_webhook_secret_here
+```bash
+cd backend
+cp .env.example .env            # set DATABASE_URL and JWT_SECRET
+npm install                     # also generates the Prisma client
+npx prisma migrate deploy       # create tables
+npm run seed                    # optional demo data (see below)
+npm run start:dev
 ```
 
-### Frontend (.env.local)
+### 3. Frontend (http://localhost:3000)
+
+```bash
+cd frontend
+cp .env.example .env.local
+npm install
+npm run dev
 ```
-NEXT_PUBLIC_API_URL=http://localhost:7058
-NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_your_stripe_publishable_key_here
+
+### Demo accounts (from `npm run seed`)
+
+| Role  | Email                | Password   |
+| ----- | -------------------- | ---------- |
+| Admin | `admin@blejta.local` | `admin123` |
+| User  | `user@example.com`   | `user1234` |
+
+Override them with `SEED_ADMIN_PASSWORD` / `SEED_USER_PASSWORD`. The seed refuses to use default passwords when `NODE_ENV=production`.
+
+## Running with Docker (production-style)
+
+```bash
+cp .env.example .env            # fill in POSTGRES_PASSWORD and JWT_SECRET at minimum
+docker compose up --build -d
 ```
 
-## 💳 Stripe Payment Setup
+- Storefront: http://localhost:3000, API: http://localhost:7058 (`GET /health` for status)
+- The backend container runs `prisma migrate deploy` on start-up.
+- `PUBLIC_API_URL` and `STRIPE_PUBLISHABLE_KEY` are baked into the frontend at **build** time, so rebuild after changing them.
 
-1. **Create a Stripe account** at https://stripe.com
+## Configuration
 
-2. **Get your API keys:**
-   - Go to https://dashboard.stripe.com/test/apikeys
-   - Copy your **Publishable key** (starts with `pk_test_`)
-   - Copy your **Secret key** (starts with `sk_test_`)
+All backend settings are validated on boot: the API refuses to start if something required is missing.
 
-3. **Set up webhook:**
-   
-   **For Production:**
-   - Go to https://dashboard.stripe.com/test/webhooks (test mode) or https://dashboard.stripe.com/webhooks (live mode)
-   - Click **"Add endpoint"**
-   - Enter your endpoint URL: `https://your-backend-url.com/payments/webhook`
-   - Select events: `payment_intent.succeeded`, `payment_intent.payment_failed`
-   - Click **"Add endpoint"**
-   - Click on the webhook you just created
-   - In the **"Signing secret"** section, click **"Reveal"** and copy the secret (starts with `whsec_`)
-   
-   **For Local Development (using Stripe CLI):**
-   - Install Stripe CLI: https://stripe.com/docs/stripe-cli
-   - Run: `stripe listen --forward-to localhost:7058/payments/webhook`
-   - The CLI will display a webhook signing secret (starts with `whsec_`) - use this in your local `.env`
-   - This allows you to test webhooks locally without deploying
+| Variable                  | Where    | Notes                                                                 |
+| ------------------------- | -------- | --------------------------------------------------------------------- |
+| `DATABASE_URL`            | backend  | **Required.** PostgreSQL connection string                            |
+| `JWT_SECRET`              | backend  | **Required**, 32+ characters                                          |
+| `FRONTEND_URL`            | backend  | Used in reset emails and as the allowed CORS origin                   |
+| `CORS_ORIGINS`            | backend  | Extra allowed origins, comma-separated                                |
+| `SHIPPING_COST`           | backend  | Flat shipping fee in EUR (default `0`)                                |
+| `STRIPE_SECRET_KEY`       | backend  | Empty = card payments disabled                                        |
+| `STRIPE_WEBHOOK_SECRET`   | backend  | Needed to mark card orders as paid                                    |
+| `EMAIL_SERVICE`, `SMTP_*` | backend  | See `backend/.env.example`. Empty = reset links logged in development |
+| `NEXT_PUBLIC_API_URL`     | frontend | Backend URL as seen by the browser                                    |
+| `API_URL_SERVER`          | frontend | Backend URL for server rendering, if different (Docker)               |
+| `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` | frontend | Empty = card option hidden at checkout                     |
 
-4. **Update environment variables:**
-   - Add `STRIPE_SECRET_KEY` to backend `.env`
-   - Add `STRIPE_WEBHOOK_SECRET` to backend `.env` (for webhooks)
-   - Add `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` to frontend `.env.local`
+Generate a JWT secret:
 
-5. **For Docker setup:**
-   - Update `docker-compose.yml` with your Stripe keys, or
-   - Create a `.env` file in the project root with:
-     ```
-     STRIPE_SECRET_KEY=sk_test_...
-     STRIPE_WEBHOOK_SECRET=whsec_...
-     NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_...
-     ```
+```bash
+node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
+```
 
-6. **Test payments:**
-   - Use test card: `4242 4242 4242 4242`
-   - Any future expiry date
-   - Any 3-digit CVC
-   - See more test cards: https://stripe.com/docs/testing
+## Stripe
 
-## 🚢 Deployment Notes
+1. Get test keys from https://dashboard.stripe.com/test/apikeys and set `STRIPE_SECRET_KEY` (backend) and `NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY` (frontend).
+2. Webhooks:
+   - **Local:** `stripe listen --forward-to localhost:7058/payments/webhook`, then put the printed `whsec_…` in `STRIPE_WEBHOOK_SECRET`.
+   - **Production:** add an endpoint for `https://<your-api>/payments/webhook` with the events `payment_intent.succeeded`, `payment_intent.payment_failed` and `payment_intent.canceled`.
+3. Test with card `4242 4242 4242 4242` (or `4000 0025 0000 3155` for 3-D Secure), any future expiry and any CVC.
 
-### Backend
-- Deploy on Render / Railway / Fly / DigitalOcean App Platform
-- Set environment variables in your hosting platform
-- Run migrations: `npx prisma migrate deploy`
+An order is only marked paid when Stripe reports that the **full order total** was received.
 
-### Frontend
-- Deploy on Vercel (recommended) or any Node.js hosting
-- Set `NEXT_PUBLIC_API_URL` to your backend URL
-- Build command: `npm run build`
-- Start command: `npm run start`
+## Email
 
-### Database
-- Use managed PostgreSQL (Neon / Supabase / Render DB / DigitalOcean Managed DB)
-- Update `DATABASE_URL` in backend environment
+Password-reset emails support SendGrid, Gmail, Mailgun, AWS SES, Outlook or any SMTP server; set the variables for one of them from `backend/.env.example`. Without any, the reset link is printed to the backend log in development.
 
-## 🔐 Next Steps
+## API overview
 
-- [x] Add authentication (JWT + login page)
-- [x] Add Stripe payment integration
-- [ ] Add order status update actions in admin
-- [ ] Add product image upload (Cloudinary integration)
-- [ ] Add SMS/email notifications
-- [ ] Add order tracking for customers
-- [ ] Add Temu order automation scripts
+| Method & path                       | Access   | Purpose                                     |
+| ----------------------------------- | -------- | ------------------------------------------- |
+| `GET /products`, `GET /products/:id`| public   | Catalog                                     |
+| `POST/PUT/DELETE /products[/:id]`   | admin    | Manage products                             |
+| `POST /auth/register`, `/auth/login`| public   | Accounts (rate limited)                     |
+| `POST /auth/forgot-password`, `/auth/reset-password` | public | Password reset (rate limited) |
+| `GET /auth/me`, `PUT /auth/profile` | user     | Current account                             |
+| `GET/PUT /cart`, `POST /cart/clear` | user     | Saved cart                                  |
+| `POST /orders`                      | user     | Checkout (server prices the order)          |
+| `GET /orders/my-orders`, `GET /orders/:id` | user (own) / admin | Order history          |
+| `GET /orders/admin/all`, `POST /orders/admin/create`, `PUT/PATCH/DELETE /orders/:id` | admin | Order management |
+| `POST /payments/create-intent`, `/payments/confirm` | user (own order) | Card payment   |
+| `POST /payments/webhook`            | Stripe   | Signature-verified payment events           |
+| `GET/POST/PUT/DELETE /users[/:id]`  | admin    | User management                             |
+| `GET /health`                       | public   | Liveness + database check                   |
 
-## 📄 License
+## Scripts
 
-MIT
+| Backend                  |                                      | Frontend            |                         |
+| ------------------------ | ------------------------------------ | ------------------- | ----------------------- |
+| `npm run start:dev`      | Dev server with reload               | `npm run dev`       | Dev server              |
+| `npm run build` / `start`| Production build / run               | `npm run build`     | Production build        |
+| `npm run typecheck`      | Type check                           | `npm run lint`      | ESLint                  |
+| `npm run prisma:migrate` | Create a migration from schema edits | `npm run typecheck` | Type check              |
+| `npm run seed`           | Demo data                            |                     |                         |
 
----
+## Project structure
 
-Built with ❤️ for Blejta
+```
+backend/
+  prisma/            schema.prisma, migrations/, seed.ts
+  prisma.config.ts   Prisma 7 config (datasource URL, seed command)
+  src/
+    auth/            JWT auth, guards (JwtAuthGuard, RolesGuard, @AdminOnly)
+    products/ cart/ orders/ payments/ users/ email/
+    prisma/          PrismaService (one shared client)
+    config/          environment validation
+    common/          shared DTOs and helpers
+frontend/
+  app/               routes (App Router)
+  components/        UI components
+  lib/               API client, stores (auth, cart), types
+```

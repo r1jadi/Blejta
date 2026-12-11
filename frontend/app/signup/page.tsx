@@ -2,9 +2,10 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
 import { useAuthStore } from '../../lib/auth-store'
 import useCart from '../../lib/store'
+import { safeNextPath } from '../../lib/safe-redirect'
 
 export default function SignupPage() {
   const router = useRouter()
@@ -26,8 +27,8 @@ export default function SignupPage() {
       return
     }
 
-    if (password.length < 6) {
-      setError('Password must be at least 6 characters')
+    if (password.length < 8) {
+      setError('Password must be at least 8 characters')
       return
     }
 
@@ -37,35 +38,11 @@ export default function SignupPage() {
       const res = await API.post('/auth/register', { name, email, password })
       login(res.data.user, res.data.token)
       
-      // Load cart from backend for regular users (new users won't have one yet, but we'll still try)
-      if (res.data.user.role === 'user') {
-        await loadFromBackend()
-      }
-      
-      // Wait for Zustand to persist the state to storage
-      // Use a longer delay to ensure storage is written
-      await new Promise(resolve => setTimeout(resolve, 300))
-      
-      // Verify state is persisted by checking storage directly
-      const store = useAuthStore.getState()
-      
-      if (store.user && store.token) {
-        // Verify storage was written (users use localStorage)
-        const storedData = localStorage.getItem('auth-storage')
-        
-        if (storedData) {
-          // State is persisted, use router.replace for smooth navigation
-          router.replace('/')
-        } else {
-          // Storage not ready, use hard redirect as fallback
-          window.location.href = '/'
-        }
-      } else {
-        // State not ready, use hard redirect
-        window.location.href = '/'
-      }
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Registration failed. Please try again.')
+      // Merges anything added to the cart before signing up into the new account's cart.
+      await loadFromBackend()
+      router.replace(safeNextPath(new URLSearchParams(window.location.search).get('next')) ?? '/')
+    } catch (err: unknown) {
+      setError(getErrorMessage(err, 'Registration failed. Please try again.'))
       setLoading(false)
     }
   }
@@ -95,7 +72,7 @@ export default function SignupPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               required
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="John Doe"
             />
           </div>
@@ -110,7 +87,7 @@ export default function SignupPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="you@example.com"
             />
           </div>
@@ -125,11 +102,11 @@ export default function SignupPage() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={6}
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              minLength={8}
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="••••••••"
             />
-            <p className="mt-1 text-xs text-gray-500">Must be at least 6 characters</p>
+            <p className="mt-1 text-xs text-gray-500">Must be at least 8 characters</p>
           </div>
 
           <div>
@@ -142,7 +119,7 @@ export default function SignupPage() {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               required
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="••••••••"
             />
           </div>

@@ -2,7 +2,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
 
 export default function ForgotPasswordPage() {
   const router = useRouter()
@@ -20,7 +20,7 @@ export default function ForgotPasswordPage() {
       await API.post('/auth/forgot-password', { email })
       setSuccess(true)
     } catch (err: any) {
-      setError(err.response?.data?.message || 'Failed to send reset email. Please try again.')
+      setError(getErrorMessage(err, 'Failed to send reset email. Please try again.'))
     } finally {
       setLoading(false)
     }
@@ -38,7 +38,7 @@ export default function ForgotPasswordPage() {
             </div>
             <h1 className="text-2xl font-bold text-gray-900 mb-2">Check Your Email</h1>
             <p className="text-gray-600 mb-6">
-              If an account with that email exists, we've sent you a password reset link.
+              If an account with that email exists, we&apos;ve sent you a password reset link.
             </p>
             <p className="text-sm text-gray-500 mb-6">
               Please check your email inbox and click the link to reset your password. The link will expire in 1 hour.
@@ -60,7 +60,7 @@ export default function ForgotPasswordPage() {
       <div className="max-w-md w-full bg-white rounded-xl shadow-card p-8">
         <div className="text-center mb-8">
           <h1 className="text-3xl font-bold text-gray-900 mb-2">Forgot Password</h1>
-          <p className="text-gray-600">Enter your email address and we'll send you a link to reset your password</p>
+          <p className="text-gray-600">Enter your email address and we&apos;ll send you a link to reset your password</p>
         </div>
 
         {error && (
@@ -80,7 +80,7 @@ export default function ForgotPasswordPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               required
-              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-none transition-all"
+              className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-transparent outline-hidden transition-all"
               placeholder="you@example.com"
             />
           </div>

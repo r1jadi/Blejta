@@ -1,7 +1,11 @@
+import { Type } from 'class-transformer';
+import { ArrayMaxSize, IsArray, ValidateNested } from 'class-validator';
+import { LineItemDto } from '../../common/line-item.dto';
+
 export class UpdateCartDto {
-  items: Array<{
-    productId: number;
-    qty: number;
-    price: number;
-  }>;
+  @IsArray()
+  @ArrayMaxSize(100)
+  @ValidateNested({ each: true })
+  @Type(() => LineItemDto)
+  items: LineItemDto[];
 }

@@ -1,21 +1,25 @@
-import { IsEmail, IsString, MinLength, IsOptional, ValidateIf } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsEmail, IsOptional, IsString, MaxLength, MinLength, ValidateIf } from 'class-validator';
+import { normalizeEmail } from '../../common/transforms';
+import { PASSWORD_MESSAGE, PASSWORD_MIN } from './register.dto';
 
 export class UpdateProfileDto {
-  @IsEmail()
   @IsOptional()
+  @Transform(normalizeEmail)
+  @IsEmail()
   email?: string;
 
-  @IsString()
-  @MinLength(6)
   @IsOptional()
+  @IsString()
+  @MinLength(PASSWORD_MIN, { message: PASSWORD_MESSAGE })
+  @MaxLength(72)
   newPassword?: string;
 
+  @ValidateIf((o) => !!o.newPassword)
   @IsString()
-  @IsOptional()
-  @ValidateIf(o => o.newPassword)
   confirmPassword?: string;
 
   @IsString()
-  @MinLength(6)
+  @MinLength(1)
   currentPassword: string;
 }

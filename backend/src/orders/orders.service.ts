@@ -1,196 +1,154 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
-import { PrismaService } from '../prisma.service';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import type { AuthUser } from '../auth/auth.types';
+import type { LineItemDto } from '../common/line-item.dto';
+import { roundMoney } from '../common/money';
+import { PrismaService } from '../prisma/prisma.service';
+import { AdminCreateOrderDto, AdminUpdateOrderDto } from './dto/admin-order.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
+
+const withUser = { user: { select: { id: true, name: true, email: true } } } as const;
+
+const list = (value: unknown): string[] => (Array.isArray(value) ? (value as string[]) : []);
 
 @Injectable()
 export class OrdersService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+  ) {}
 
-  create(data: any) {
-    // userId is required - user must be authenticated
-    if (!data.userId) {
-      throw new Error('User ID is required. User must be authenticated to place an order.');
-    }
-    
-    // Handle payment method logic similar to createOrder
-    const paymentMethod = data.paymentMethod || 'card';
-    const status = paymentMethod === 'cash_on_delivery' 
-      ? 'confirmed' 
-      : (data.status || 'pending');
-    const paymentStatus = paymentMethod === 'cash_on_delivery' 
-      ? 'cash_on_delivery' 
-      : (data.paymentStatus || 'pending');
-    
+  /**
+   * Customer checkout. Looks every product up, checks the chosen options are valid,
+   * and snapshots name + price from the database so the client can't set its own prices.
+   */
+  async create(userId: number, dto: CreateOrderDto) {
+    const ids = [...new Set(dto.items.map((i) => i.productId))];
+    const products = await this.prisma.product.findMany({ where: { id: { in: ids } } });
+    const byId = new Map(products.map((p) => [p.id, p]));
+
+    const items = dto.items.map((item) => {
+      const product = byId.get(item.productId);
+      if (!product) {
+        throw new BadRequestException(`A product in your cart is no longer available (ID ${item.productId})`);
+      }
+      this.assertValidOptions(product, item);
+      return {
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        qty: item.qty,
+        image: list(product.images)[0] ?? null,
+        ...(item.variant && { variant: { type: item.variant.type, value: item.variant.value } }),
+        ...(item.color && { color: item.color }),
+        ...(item.footSize && { footSize: item.footSize }),
+      };
+    });
+
+    const subtotal = roundMoney(items.reduce((sum, i) => sum + i.price * i.qty, 0));
+    const shippingCost = roundMoney(Number(this.config.get('SHIPPING_COST', 0)));
+    const isCash = dto.paymentMethod === 'cash_on_delivery';
+
     return this.prisma.order.create({
       data: {
-        ...data,
-        status,
-        paymentStatus,
-      }
+        userId,
+        items,
+        name: dto.name,
+        address: dto.address,
+        phone: dto.phone,
+        subtotal,
+        shippingCost,
+        total: roundMoney(subtotal + shippingCost),
+        paymentMethod: dto.paymentMethod,
+        status: isCash ? 'confirmed' : 'pending',
+        paymentStatus: isCash ? 'cash_on_delivery' : 'pending',
+      },
     });
   }
 
-  createOrder(createOrderDto: CreateOrderDto) {
-    const paymentMethod = createOrderDto.paymentMethod || 'card';
-    
-    // For cash on delivery, automatically set status to confirmed and payment status to cash_on_delivery
-    const status = paymentMethod === 'cash_on_delivery' 
-      ? 'confirmed' 
-      : (createOrderDto.status || 'pending');
-    
-    const paymentStatus = paymentMethod === 'cash_on_delivery' 
-      ? 'cash_on_delivery' 
-      : (createOrderDto.paymentStatus || 'pending');
+  private assertValidOptions(
+    product: { name: string; productType: string; requiresFootSize: boolean } & Record<string, unknown>,
+    item: LineItemDto,
+  ) {
+    const fail = (what: string) => {
+      throw new BadRequestException(`Please choose a valid ${what} for "${product.name}"`);
+    };
 
-    // userId is required - user must be authenticated
-    if (!createOrderDto.userId) {
-      throw new Error('User ID is required. User must be authenticated to place an order.');
+    if (product.productType === 'CLOTHING') {
+      if (item.variant?.type !== 'size' || !list(product.availableSizes).includes(item.variant.value)) fail('size');
+    } else if (product.productType === 'PHONE_CASE') {
+      if (item.variant?.type !== 'model' || !list(product.availableModels).includes(item.variant.value)) fail('model');
     }
+    if (product.requiresFootSize && !list(product.availableFootSizes).includes(item.footSize ?? '')) {
+      fail('foot size');
+    }
+    if (item.color && !list(product.availableColors).includes(item.color)) fail('color');
+  }
 
+  /** Manual order entry by an admin. */
+  createByAdmin(dto: AdminCreateOrderDto) {
+    const paymentMethod = dto.paymentMethod ?? 'card';
+    const isCash = paymentMethod === 'cash_on_delivery';
     return this.prisma.order.create({
       data: {
-        userId: createOrderDto.userId,
-        items: createOrderDto.items,
-        name: createOrderDto.name,
-        address: createOrderDto.address,
-        phone: createOrderDto.phone,
-        subtotal: createOrderDto.subtotal,
-        shippingCost: createOrderDto.shippingCost,
-        total: createOrderDto.total,
-        status,
+        userId: dto.userId ?? null,
+        items: dto.items as object[],
+        name: dto.name,
+        address: dto.address,
+        phone: dto.phone,
+        subtotal: dto.subtotal ?? 0,
+        shippingCost: dto.shippingCost ?? 0,
+        total: dto.total ?? roundMoney((dto.subtotal ?? 0) + (dto.shippingCost ?? 0)),
         paymentMethod,
-        paymentStatus,
-        paymentIntentId: createOrderDto.paymentIntentId || null,
-      }
+        status: dto.status ?? (isCash ? 'confirmed' : 'pending'),
+        paymentStatus: dto.paymentStatus ?? (isCash ? 'cash_on_delivery' : 'pending'),
+        paymentIntentId: dto.paymentIntentId ?? null,
+      },
+      include: withUser,
     });
   }
 
   findAll() {
-    return this.prisma.order.findMany({ 
-      orderBy: { id: 'desc' },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
-    });
+    return this.prisma.order.findMany({ orderBy: { id: 'desc' }, include: withUser });
   }
 
   findByUserId(userId: number) {
-    return this.prisma.order.findMany({ 
-      where: { userId },
-      orderBy: { id: 'desc' } 
-    });
+    return this.prisma.order.findMany({ where: { userId }, orderBy: { id: 'desc' } });
   }
 
-  async findOne(id: number) {
-    const order = await this.prisma.order.findUnique({ 
-      where: { id },
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
-    });
-
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${id} not found`);
+  /** Customers can only see their own orders; admins can see any. */
+  async findOneFor(id: number, requester: AuthUser) {
+    const order = await this.prisma.order.findUnique({ where: { id }, include: withUser });
+    // 404 rather than 403 so order IDs can't be probed.
+    if (!order || (requester.role !== 'admin' && order.userId !== requester.id)) {
+      throw new NotFoundException(`Order #${id} not found`);
     }
-
     return order;
   }
 
-  async update(id: number, updateOrderDto: UpdateOrderDto) {
-    // Check if order exists
-    const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${id} not found`);
-    }
+  private async assertExists(id: number) {
+    const exists = await this.prisma.order.count({ where: { id } });
+    if (!exists) throw new NotFoundException(`Order #${id} not found`);
+  }
 
-    // Prepare update data
-    const updateData: any = {};
-
-    if (updateOrderDto.userId !== undefined) {
-      updateData.userId = updateOrderDto.userId;
-    }
-    if (updateOrderDto.items !== undefined) {
-      updateData.items = updateOrderDto.items;
-    }
-    if (updateOrderDto.name !== undefined) {
-      updateData.name = updateOrderDto.name;
-    }
-    if (updateOrderDto.address !== undefined) {
-      updateData.address = updateOrderDto.address;
-    }
-    if (updateOrderDto.phone !== undefined) {
-      updateData.phone = updateOrderDto.phone;
-    }
-    if (updateOrderDto.subtotal !== undefined) {
-      updateData.subtotal = updateOrderDto.subtotal;
-    }
-    if (updateOrderDto.shippingCost !== undefined) {
-      updateData.shippingCost = updateOrderDto.shippingCost;
-    }
-    if (updateOrderDto.total !== undefined) {
-      updateData.total = updateOrderDto.total;
-    }
-    if (updateOrderDto.status !== undefined) {
-      updateData.status = updateOrderDto.status;
-    }
-    if (updateOrderDto.paymentMethod !== undefined) {
-      updateData.paymentMethod = updateOrderDto.paymentMethod;
-    }
-    if (updateOrderDto.paymentStatus !== undefined) {
-      updateData.paymentStatus = updateOrderDto.paymentStatus;
-    }
-    if (updateOrderDto.paymentIntentId !== undefined) {
-      updateData.paymentIntentId = updateOrderDto.paymentIntentId;
-    }
-
+  async update(id: number, dto: AdminUpdateOrderDto) {
+    await this.assertExists(id);
+    const { items, ...rest } = dto;
     return this.prisma.order.update({
       where: { id },
-      data: updateData,
-      include: {
-        user: {
-          select: {
-            id: true,
-            name: true,
-            email: true
-          }
-        }
-      }
+      data: { ...rest, ...(items !== undefined && { items: items as object[] }) },
+      include: withUser,
     });
   }
 
-  updateStatus(id: number, status: string) {
-    return this.prisma.order.update({
-      where: { id },
-      data: { status }
-    });
+  async updateStatus(id: number, status: string) {
+    await this.assertExists(id);
+    return this.prisma.order.update({ where: { id }, data: { status } });
   }
 
   async remove(id: number) {
-    // Check if order exists
-    const order = await this.prisma.order.findUnique({ where: { id } });
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${id} not found`);
-    }
-
-    // Delete order
-    await this.prisma.order.delete({
-      where: { id },
-    });
-
+    await this.assertExists(id);
+    await this.prisma.order.delete({ where: { id } });
     return { message: 'Order deleted successfully' };
   }
 }
-

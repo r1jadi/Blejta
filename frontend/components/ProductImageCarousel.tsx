@@ -19,16 +19,19 @@ export default function ProductImageCarousel({ images, productName }: ProductIma
   const validImages = images.filter(img => img && img.trim())
 
   if (validImages.length === 0) {
-    validImages.push('/placeholder.jpg')
+    validImages.push('/placeholder.svg')
   }
 
-  // Handle keyboard navigation
+  // Keyboard navigation (ignored while typing in a form field, e.g. the quantity box)
+  const imageCount = validImages.length
   useEffect(() => {
     const handleKeyPress = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"]')) return
       if (e.key === 'ArrowLeft') {
-        goToPrevious()
+        setCurrentIndex((prev) => (prev === 0 ? imageCount - 1 : prev - 1))
       } else if (e.key === 'ArrowRight') {
-        goToNext()
+        setCurrentIndex((prev) => (prev === imageCount - 1 ? 0 : prev + 1))
       } else if (e.key === 'Escape') {
         setIsZoomed(false)
       }
@@ -36,7 +39,7 @@ export default function ProductImageCarousel({ images, productName }: ProductIma
 
     window.addEventListener('keydown', handleKeyPress)
     return () => window.removeEventListener('keydown', handleKeyPress)
-  }, [currentIndex])
+  }, [imageCount])
 
   // Touch handlers for swipe gestures
   const minSwipeDistance = 50
@@ -126,7 +129,7 @@ export default function ProductImageCarousel({ images, productName }: ProductIma
             {validImages.map((image, index) => (
               <div
                 key={index}
-                className="min-w-full h-full relative flex-shrink-0"
+                className="min-w-full h-full relative shrink-0"
               >
                 {loadedImages.has(index) ? (
                   <Image
@@ -225,7 +228,7 @@ export default function ProductImageCarousel({ images, productName }: ProductIma
             <button
               key={index}
               onClick={() => goToImage(index)}
-              className={`relative flex-shrink-0 w-20 h-20 md:w-24 md:h-24 rounded-lg overflow-hidden border-2 transition-all ${
+              className={`relative shrink-0 w-20 h-20 md:w-24 md:h-24 rounded-lg overflow-hidden border-2 transition-all ${
                 currentIndex === index
                   ? 'border-primary-600 ring-2 ring-primary-200'
                   : 'border-gray-200 hover:border-gray-300'

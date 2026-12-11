@@ -1,218 +1,128 @@
-import { Injectable, UnauthorizedException, ConflictException, BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { PrismaService } from '../prisma.service';
-import * as bcrypt from 'bcrypt';
-import { RegisterDto } from './dto/register.dto';
-import { LoginDto } from './dto/login.dto';
-import { ForgotPasswordDto } from './dto/forgot-password.dto';
-import { ResetPasswordDto } from './dto/reset-password.dto';
-import { UpdateProfileDto } from './dto/update-profile.dto';
+import * as bcrypt from 'bcryptjs';
+import { createHash, randomBytes } from 'node:crypto';
 import { CartService } from '../cart/cart.service';
 import { EmailService } from '../email/email.service';
-import { ConfigService } from '@nestjs/config';
-import * as crypto from 'crypto';
+import { PrismaService } from '../prisma/prisma.service';
+import type { AuthUser, JwtPayload, Role } from './auth.types';
+import { ForgotPasswordDto } from './dto/forgot-password.dto';
+import { LoginDto } from './dto/login.dto';
+import { RegisterDto } from './dto/register.dto';
+import { ResetPasswordDto } from './dto/reset-password.dto';
+import { UpdateProfileDto } from './dto/update-profile.dto';
+
+export const BCRYPT_ROUNDS = 12;
+const RESET_TOKEN_TTL_MS = 60 * 60 * 1000; // 1 hour
+const FORGOT_PASSWORD_MESSAGE = 'If an account with that email exists, a password reset link has been sent.';
+
+/** Fields that are safe to send to the client. */
+export const publicUserSelect = {
+  id: true,
+  email: true,
+  name: true,
+  role: true,
+  createdAt: true,
+} as const;
+
+const DUMMY_HASH = bcrypt.hashSync('timing-safe-placeholder', BCRYPT_ROUNDS);
+
+const hashToken =(token: string) => createHash('sha256').update(token).digest('hex');
 
 @Injectable()
 export class AuthService {
   constructor(
-    private prisma: PrismaService,
-    private jwtService: JwtService,
-    private cartService: CartService,
-    private emailService: EmailService,
-    private configService: ConfigService,
+    private readonly prisma: PrismaService,
+    private readonly jwtService: JwtService,
+    private readonly cartService: CartService,
+    private readonly emailService: EmailService,
+    private readonly config: ConfigService,
   ) {}
 
-  async register(registerDto: RegisterDto) {
-    const { email, password, name } = registerDto;
+  private signToken(user: { id: number; email: string; role: string }) {
+    const payload: JwtPayload = { sub: user.id, email: user.email, role: user.role as Role };
+    // Admin sessions are short-lived; the frontend also keeps them in sessionStorage.
+    return this.jwtService.sign(payload, { expiresIn: user.role === 'admin' ? '1h' : '24h' });
+  }
 
-    // Check if user already exists
-    const existingUser = await this.prisma.user.findUnique({
-      where: { email },
-    });
+  /** Emails are stored lowercase, but older rows may not be, so look up case-insensitively. */
+  private findByEmail(email: string) {
+    return this.prisma.user.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } });
+  }
 
-    if (existingUser) {
+  async register({ email, password, name }: RegisterDto) {
+    if (await this.findByEmail(email)) {
       throw new ConflictException('User with this email already exists');
     }
 
-    // Hash password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Create user
     const user = await this.prisma.user.create({
-      data: {
-        email,
-        password: hashedPassword,
-        name,
-        role: 'user',
-      },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        createdAt: true,
-      },
+      data: { email, name, password: await bcrypt.hash(password, BCRYPT_ROUNDS), role: 'user' },
+      select: publicUserSelect,
     });
-
-    // Generate JWT token with 24h expiration for users
-    const token = this.jwtService.sign(
-      { 
-        sub: user.id, 
-        email: user.email, 
-        role: user.role 
-      },
-      { expiresIn: '24h' }
-    );
-
-    // Get or create cart for user
     const cart = await this.cartService.getCart(user.id);
 
-    return {
-      user,
-      token,
-      cart: cart.items,
-    };
+    return { user, token: this.signToken(user), cart: cart.items };
   }
 
-  async login(loginDto: LoginDto) {
-    const { email, password } = loginDto;
-
-    // Find user
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    if (!user) {
+  async login({ email, password }: LoginDto) {
+    const user = await this.findByEmail(email);
+    // Compare against a dummy hash when the user doesn't exist so response time doesn't reveal it.
+    const hash = user?.password ?? DUMMY_HASH;
+    const valid = await bcrypt.compare(password, hash);
+    if (!user || !valid) {
       throw new UnauthorizedException('Invalid credentials');
     }
 
-    // Verify password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
+    const cart = user.role === 'user' ? (await this.cartService.getCart(user.id)).items : null;
+    const { id, name, role, createdAt } = user;
 
-    if (!isPasswordValid) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Generate JWT token with different expiration based on role
-    // Users: 24h, Admins: 1h (but will use sessionStorage so it clears on page close)
-    const expiresIn = user.role === 'admin' ? '1h' : '24h';
-    const token = this.jwtService.sign(
-      { 
-        sub: user.id, 
-        email: user.email, 
-        role: user.role 
-      },
-      { expiresIn }
-    );
-
-    // Get or create cart for user (only for regular users, not admins)
-    let cart = null;
-    if (user.role === 'user') {
-      const userCart = await this.cartService.getCart(user.id);
-      cart = userCart.items;
-    }
-
-    return {
-      user: {
-        id: user.id,
-        email: user.email,
-        name: user.name,
-        role: user.role,
-        createdAt: user.createdAt,
-      },
-      token,
-      cart,
-    };
+    return { user: { id, email: user.email, name, role, createdAt }, token: this.signToken(user), cart };
   }
 
-  async validateUser(userId: number) {
-    const user = await this.prisma.user.findUnique({
+  validateUser(userId: number): Promise<AuthUser | null> {
+    return this.prisma.user.findUnique({
       where: { id: userId },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        createdAt: true,
-      },
-    });
-
-    return user;
+      select: publicUserSelect,
+    }) as Promise<AuthUser | null>;
   }
 
-  async logout(userId: number) {
-    // Don't clear cart from database - it should persist for next login
-    // Only clear from frontend session (handled by frontend)
-    return { message: 'Logged out successfully' };
-  }
+  async forgotPassword({ email }: ForgotPasswordDto) {
+    const user = await this.findByEmail(email);
+    // Same response either way, so the endpoint can't be used to discover accounts.
+    if (!user) return { message: FORGOT_PASSWORD_MESSAGE };
 
-  async forgotPassword(forgotPasswordDto: ForgotPasswordDto) {
-    const { email } = forgotPasswordDto;
-
-    // Find user by email
-    const user = await this.prisma.user.findUnique({
-      where: { email },
-    });
-
-    // Always return success message (security best practice - don't reveal if email exists)
-    if (!user) {
-      return { message: 'If an account with that email exists, a password reset link has been sent.' };
-    }
-
-    // Generate reset token (cryptographically secure random token)
-    const resetToken = crypto.randomBytes(32).toString('hex');
-    const resetTokenExpiry = new Date();
-    resetTokenExpiry.setHours(resetTokenExpiry.getHours() + 1); // Token expires in 1 hour
-
-    // Save reset token to database
+    const token = randomBytes(32).toString('hex');
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        resetToken,
-        resetTokenExpiry,
+        resetToken: hashToken(token), // only the hash is stored; a DB leak can't be used to reset passwords
+        resetTokenExpiry: new Date(Date.now() + RESET_TOKEN_TTL_MS),
       },
     });
 
-    // Generate reset URL
-    const frontendUrl = this.configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';
-    const resetUrl = `${frontendUrl}/reset-password?token=${resetToken}`;
+    const frontendUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost:3000');
+    await this.emailService.sendPasswordResetEmail(user.email, `${frontendUrl}/reset-password?token=${token}`);
 
-    // Send password reset email
-    await this.emailService.sendPasswordResetEmail(email, resetToken, resetUrl);
-
-    return { message: 'If an account with that email exists, a password reset link has been sent.' };
+    return { message: FORGOT_PASSWORD_MESSAGE };
   }
 
-  async resetPassword(resetPasswordDto: ResetPasswordDto) {
-    const { token, password } = resetPasswordDto;
-
-    // Find user by reset token
+  async resetPassword({ token, password }: ResetPasswordDto) {
     const user = await this.prisma.user.findFirst({
-      where: {
-        resetToken: token,
-        resetTokenExpiry: {
-          gt: new Date(), // Token must not be expired
-        },
-      },
+      where: { resetToken: hashToken(token), resetTokenExpiry: { gt: new Date() } },
     });
+    if (!user) throw new BadRequestException('Invalid or expired reset token');
 
-    if (!user) {
-      throw new BadRequestException('Invalid or expired reset token');
-    }
-
-    // Validate password length
-    if (password.length < 6) {
-      throw new BadRequestException('Password must be at least 6 characters long');
-    }
-
-    // Hash new password
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    // Update user password and clear reset token
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
-        password: hashedPassword,
+        password: await bcrypt.hash(password, BCRYPT_ROUNDS),
         resetToken: null,
         resetTokenExpiry: null,
       },
@@ -221,90 +131,40 @@ export class AuthService {
     return { message: 'Password has been reset successfully' };
   }
 
-  async updateProfile(userId: number, updateProfileDto: UpdateProfileDto) {
-    const { email, newPassword, confirmPassword, currentPassword } = updateProfileDto;
+  async updateProfile(userId: number, dto: UpdateProfileDto) {
+    const { email, newPassword, confirmPassword, currentPassword } = dto;
 
-    // Find user with password
-    const user = await this.prisma.user.findUnique({
-      where: { id: userId },
-    });
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw new NotFoundException('User not found');
 
-    if (!user) {
-      throw new NotFoundException('User not found');
-    }
-
-    // Verify current password
-    const isPasswordValid = await bcrypt.compare(currentPassword, user.password);
-    if (!isPasswordValid) {
+    if (!(await bcrypt.compare(currentPassword, user.password))) {
       throw new UnauthorizedException('Current password is incorrect');
     }
-
-    // Validate if trying to update password
-    if (newPassword) {
-      if (!confirmPassword) {
-        throw new BadRequestException('Confirm password is required when changing password');
-      }
-      if (newPassword !== confirmPassword) {
-        throw new BadRequestException('New password and confirm password do not match');
-      }
-      if (newPassword.length < 6) {
-        throw new BadRequestException('Password must be at least 6 characters long');
-      }
+    if (newPassword && newPassword !== confirmPassword) {
+      throw new BadRequestException('New password and confirm password do not match');
     }
 
-    // Check if email is being changed and if it's already in use
-    if (email && email !== user.email) {
-      const existingUser = await this.prisma.user.findUnique({
-        where: { email },
-      });
-
-      if (existingUser) {
-        throw new ConflictException('Email is already in use');
-      }
+    const emailChanged = !!email && email !== user.email.toLowerCase();
+    if (emailChanged) {
+      const existing = await this.findByEmail(email);
+      if (existing && existing.id !== userId) throw new ConflictException('Email is already in use');
     }
-
-    // Prepare update data
-    const updateData: any = {};
-    
-    if (email && email !== user.email) {
-      updateData.email = email;
-    }
-
-    if (newPassword) {
-      updateData.password = await bcrypt.hash(newPassword, 10);
-    }
-
-    // Only update if there are changes
-    if (Object.keys(updateData).length === 0) {
+    if (!emailChanged && !newPassword) {
       throw new BadRequestException('No changes to update');
     }
 
-    // Update user
     const updatedUser = await this.prisma.user.update({
       where: { id: userId },
-      data: updateData,
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        createdAt: true,
+      data: {
+        ...(emailChanged && { email }),
+        ...(newPassword && { password: await bcrypt.hash(newPassword, BCRYPT_ROUNDS) }),
       },
+      select: publicUserSelect,
     });
-
-    // Generate new token if email or password changed
-    const token = this.jwtService.sign(
-      { 
-        sub: updatedUser.id, 
-        email: updatedUser.email, 
-        role: updatedUser.role 
-      },
-      { expiresIn: updatedUser.role === 'admin' ? '1h' : '24h' }
-    );
 
     return {
       user: updatedUser,
-      token,
+      token: this.signToken(updatedUser),
       message: 'Profile updated successfully',
       passwordChanged: !!newPassword,
     };

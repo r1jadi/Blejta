@@ -1,145 +1,121 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { PrismaService } from '../prisma.service';
-import { CreateProductDto } from './dto/create-product.dto';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '../generated/prisma/client';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateProductDto, ProductType } from './dto/create-product.dto';
 import { UpdateProductDto } from './dto/update-product.dto';
+
+interface Variants {
+  productType: ProductType;
+  availableSizes: string[] | null;
+  availableModels: string[] | null;
+  availableColors: string[] | null;
+  requiresFootSize: boolean;
+  availableFootSizes: string[] | null;
+}
+
+const asList = (value: unknown): string[] | null =>
+  Array.isArray(value) && value.length > 0 ? (value as string[]) : null;
+
+/** Prisma needs DbNull (not plain null) to clear a nullable Json column. */
+const json = (value: string[] | null) => value ?? Prisma.DbNull;
 
 @Injectable()
 export class ProductsService {
-  constructor(private prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   findAll() {
     return this.prisma.product.findMany({ orderBy: { id: 'desc' } });
   }
 
-  findOne(id: number) {
-    return this.prisma.product.findUnique({ where: { id } });
+  async findOne(id: number) {
+    const product = await this.prisma.product.findUnique({ where: { id } });
+    if (!product) throw new NotFoundException(`Product with ID ${id} not found`);
+    return product;
   }
 
-  private validateVariants(
-    productType: string, 
-    availableSizes?: string[], 
-    availableModels?: string[],
-    requiresFootSize?: boolean,
-    availableFootSizes?: string[]
-  ) {
-    if (productType === 'CLOTHING') {
-      if (!availableSizes || availableSizes.length === 0) {
-        throw new BadRequestException('At least one size must be selected for CLOTHING products');
-      }
-      const validSizes = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
-      const invalidSizes = availableSizes.filter(size => !validSizes.includes(size));
-      if (invalidSizes.length > 0) {
-        throw new BadRequestException(`Invalid sizes: ${invalidSizes.join(', ')}. Valid sizes are: ${validSizes.join(', ')}`);
-      }
-    } else if (productType === 'PHONE_CASE') {
-      if (!availableModels || availableModels.length === 0) {
-        throw new BadRequestException('At least one iPhone model must be selected for PHONE_CASE products');
-      }
-    } else if (productType === 'GENERIC') {
-      // No validation needed for GENERIC products
-    } else {
-      throw new BadRequestException(`Invalid product type: ${productType}. Must be CLOTHING, PHONE_CASE, or GENERIC`);
+  /**
+   * Validate the variant options and drop the ones that don't apply to the product type
+   * (e.g. switching CLOTHING -> GENERIC clears the sizes).
+   */
+  private normalizeVariants(v: Variants): Variants {
+    const sizes = v.productType === 'CLOTHING' ? v.availableSizes : null;
+    const models = v.productType === 'PHONE_CASE' ? v.availableModels : null;
+    const footSizes = v.requiresFootSize ? v.availableFootSizes : null;
+
+    if (v.productType === 'CLOTHING' && !sizes) {
+      throw new BadRequestException('At least one size must be selected for CLOTHING products');
+    }
+    if (v.productType === 'PHONE_CASE' && !models) {
+      throw new BadRequestException('At least one iPhone model must be selected for PHONE_CASE products');
+    }
+    if (v.requiresFootSize && !footSizes) {
+      throw new BadRequestException('At least one foot size must be selected when foot size is required');
     }
 
-    // Validate foot size if required
-    if (requiresFootSize && (!availableFootSizes || availableFootSizes.length === 0)) {
-      throw new BadRequestException('At least one foot size must be selected when requiresFootSize is true');
-    }
+    return { ...v, availableSizes: sizes, availableModels: models, availableFootSizes: footSizes };
   }
 
-  create(createProductDto: CreateProductDto) {
-    const productType = createProductDto.productType || 'GENERIC';
-    
-    // Validate variants based on product type
-    this.validateVariants(
-      productType, 
-      createProductDto.availableSizes, 
-      createProductDto.availableModels,
-      createProductDto.requiresFootSize,
-      createProductDto.availableFootSizes
-    );
+  create(dto: CreateProductDto) {
+    const variants = this.normalizeVariants({
+      productType: dto.productType ?? 'GENERIC',
+      availableSizes: asList(dto.availableSizes),
+      availableModels: asList(dto.availableModels),
+      availableColors: asList(dto.availableColors),
+      requiresFootSize: dto.requiresFootSize ?? false,
+      availableFootSizes: asList(dto.availableFootSizes),
+    });
 
     return this.prisma.product.create({
       data: {
-        name: createProductDto.name,
-        description: createProductDto.description || null,
-        price: createProductDto.price,
-        images: createProductDto.images || [],
-        productType,
-        availableSizes: createProductDto.availableSizes || null,
-        availableModels: createProductDto.availableModels || null,
-        availableColors: createProductDto.availableColors || null,
-        requiresFootSize: createProductDto.requiresFootSize || false,
-        availableFootSizes: createProductDto.availableFootSizes || null,
+        name: dto.name,
+        description: dto.description?.trim() || null,
+        price: dto.price,
+        images: dto.images,
+        productType: variants.productType,
+        requiresFootSize: variants.requiresFootSize,
+        availableSizes: json(variants.availableSizes),
+        availableModels: json(variants.availableModels),
+        availableColors: json(variants.availableColors),
+        availableFootSizes: json(variants.availableFootSizes),
       },
     });
   }
 
-  async update(id: number, updateProductDto: UpdateProductDto) {
+  async update(id: number, dto: UpdateProductDto) {
     const product = await this.findOne(id);
-    if (!product) {
-      throw new NotFoundException(`Product with ID ${id} not found`);
-    }
+    const pick = <K extends keyof Variants>(key: K, current: unknown) =>
+      dto[key] !== undefined ? dto[key] : current;
 
-    // Determine the product type (use existing if not updating, or new if updating)
-    const productType = updateProductDto.productType !== undefined 
-      ? updateProductDto.productType 
-      : (product.productType as string) || 'GENERIC';
-
-    // Get sizes and models (use existing if not updating, or new if updating)
-    const availableSizes = updateProductDto.availableSizes !== undefined
-      ? updateProductDto.availableSizes
-      : (product.availableSizes as string[] | null);
-    const availableModels = updateProductDto.availableModels !== undefined
-      ? updateProductDto.availableModels
-      : (product.availableModels as string[] | null);
-    const requiresFootSize = updateProductDto.requiresFootSize !== undefined
-      ? updateProductDto.requiresFootSize
-      : (product.requiresFootSize as boolean || false);
-    const availableFootSizes = updateProductDto.availableFootSizes !== undefined
-      ? updateProductDto.availableFootSizes
-      : (product.availableFootSizes as string[] | null);
-
-    // Validate variants based on product type
-    this.validateVariants(productType, availableSizes, availableModels, requiresFootSize, availableFootSizes);
+    // The admin form sends the full variant set whenever it edits a product; when it omits a
+    // field for the *current* type we keep the stored value.
+    const variants = this.normalizeVariants({
+      productType: (dto.productType ?? product.productType) as ProductType,
+      availableSizes: asList(pick('availableSizes', product.availableSizes)),
+      availableModels: asList(pick('availableModels', product.availableModels)),
+      availableColors: asList(pick('availableColors', product.availableColors)),
+      requiresFootSize: (dto.requiresFootSize ?? product.requiresFootSize) as boolean,
+      availableFootSizes: asList(pick('availableFootSizes', product.availableFootSizes)),
+    });
 
     return this.prisma.product.update({
       where: { id },
       data: {
-        ...(updateProductDto.name && { name: updateProductDto.name }),
-        ...(updateProductDto.description !== undefined && { 
-          description: updateProductDto.description || null 
-        }),
-        ...(updateProductDto.price && { price: updateProductDto.price }),
-        ...(updateProductDto.images && { images: updateProductDto.images }),
-        ...(updateProductDto.productType !== undefined && { productType: updateProductDto.productType }),
-        ...(updateProductDto.availableSizes !== undefined && { 
-          availableSizes: updateProductDto.availableSizes || null 
-        }),
-        ...(updateProductDto.availableModels !== undefined && { 
-          availableModels: updateProductDto.availableModels || null 
-        }),
-        ...(updateProductDto.availableColors !== undefined && { 
-          availableColors: updateProductDto.availableColors || null 
-        }),
-        ...(updateProductDto.requiresFootSize !== undefined && { 
-          requiresFootSize: updateProductDto.requiresFootSize 
-        }),
-        ...(updateProductDto.availableFootSizes !== undefined && { 
-          availableFootSizes: updateProductDto.availableFootSizes || null 
-        }),
+        ...(dto.name !== undefined && { name: dto.name }),
+        ...(dto.description !== undefined && { description: dto.description.trim() || null }),
+        ...(dto.price !== undefined && { price: dto.price }),
+        ...(dto.images !== undefined && { images: dto.images }),
+        productType: variants.productType,
+        requiresFootSize: variants.requiresFootSize,
+        availableSizes: json(variants.availableSizes),
+        availableModels: json(variants.availableModels),
+        availableColors: json(variants.availableColors),
+        availableFootSizes: json(variants.availableFootSizes),
       },
     });
   }
 
   async remove(id: number) {
-    const product = await this.findOne(id);
-    if (!product) {
-      throw new NotFoundException(`Product with ID ${id} not found`);
-    }
-
-    return this.prisma.product.delete({
-      where: { id },
-    });
+    await this.findOne(id);
+    return this.prisma.product.delete({ where: { id } });
   }
 }

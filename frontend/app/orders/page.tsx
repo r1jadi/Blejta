@@ -1,8 +1,9 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import AuthGuard from '../../components/AuthGuard'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
+import type { Order } from '../../lib/types'
 
 function getStatusColor(status: string) {
   switch (status.toLowerCase()) {
@@ -33,30 +34,28 @@ function getPaymentStatusColor(status: string) {
 }
 
 export default function MyOrdersPage() {
-  const [orders, setOrders] = useState<any[]>([])
+  const [orders, setOrders] = useState<Order[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const router = useRouter()
+
 
   useEffect(() => {
-    fetchOrders()
-  }, [])
-
-  async function fetchOrders() {
-    try {
-      const res = await API.get('/orders/my-orders')
-      setOrders(res.data)
-    } catch (error: any) {
-      if (error.response?.status === 401) {
-        router.push('/login')
-      } else {
-        setError(error.response?.data?.message || 'Failed to load orders')
-      }
-      console.error('Failed to fetch orders:', error)
-    } finally {
-      setLoading(false)
+    let cancelled = false
+    API.get<Order[]>('/orders/my-orders')
+      .then((res) => {
+        if (!cancelled) setOrders(res.data)
+      })
+      .catch((err) => {
+        // An expired session is handled by the API client (redirects to login).
+        if (!cancelled) setError(getErrorMessage(err, 'Failed to load orders'))
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
     }
-  }
+  }, [])
 
   return (
     <AuthGuard>
@@ -80,13 +79,13 @@ export default function MyOrdersPage() {
         ) : orders.length === 0 ? (
           <div className="text-center py-16 bg-gray-50 rounded-xl">
             <div className="text-6xl mb-4">📦</div>
-            <p className="text-gray-600 text-lg mb-4">You haven't placed any orders yet.</p>
-            <button
-              onClick={() => router.push('/')}
-              className="px-6 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors font-semibold"
+            <p className="text-gray-600 text-lg mb-4">You haven&apos;t placed any orders yet.</p>
+            <Link
+              href="/products"
+              className="inline-block px-6 py-3 bg-primary-600 text-white rounded-lg hover:bg-primary-700 transition-colors font-semibold"
             >
               Start Shopping
-            </button>
+            </Link>
           </div>
         ) : (
           <div className="grid gap-4">
@@ -131,7 +130,7 @@ export default function MyOrdersPage() {
                         {Array.isArray(order.items) && order.items.map((item: any, idx: number) => (
                           <div key={idx} className="flex items-center justify-between py-2 px-3 bg-gray-50 rounded-lg">
                             <div className="flex-1">
-                              <p className="font-medium text-gray-900">{item.name}</p>
+                              <p className="font-medium text-gray-900">{item.name || `Product #${item.productId}`}</p>
                               <p className="text-sm text-gray-600">Quantity: {item.qty}</p>
                             </div>
                             <div className="text-right">

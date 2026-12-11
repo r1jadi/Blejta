@@ -1,185 +1,159 @@
 import { create } from 'zustand'
+import { createJSONStorage, persist } from 'zustand/middleware'
 import API from './api'
 import { useAuthStore } from './auth-store'
+import type { Product, Variant } from './types'
 
-type CartItem = { 
-  id: string; 
-  product: any; 
-  qty: number; 
-  variant?: { type: 'size' | 'model' | 'color' | 'footSize'; value: string } 
+export type CartItem = {
+  id: string
+  product: Product
+  qty: number
+  variant?: Variant
   color?: string
   footSize?: string
 }
 
-// Generate unique ID for cart item (includes product ID and all variants)
-function getCartItemId(
-  productId: number, 
-  variant?: { type: 'size' | 'model' | 'color' | 'footSize'; value: string },
-  color?: string,
-  footSize?: string
-): string {
-  const parts = [productId.toString()]
-  if (variant) {
-    parts.push(`${variant.type}-${variant.value}`)
-  }
-  if (color) {
-    parts.push(`color-${color}`)
-  }
-  if (footSize) {
-    parts.push(`footSize-${footSize}`)
-  }
-  return parts.join('-')
+type StoredLine = { productId: number; qty: number; variant?: Variant; color?: string; footSize?: string }
+
+const MAX_QTY = 99
+
+/** One cart line per product + chosen options. */
+function lineId(productId: number, variant?: Variant, color?: string, footSize?: string): string {
+  return [
+    productId,
+    variant && `${variant.type}-${variant.value}`,
+    color && `color-${color}`,
+    footSize && `footSize-${footSize}`,
+  ]
+    .filter(Boolean)
+    .join('-')
 }
+
+const toLine = (i: CartItem): StoredLine => ({
+  productId: i.product.id,
+  qty: i.qty,
+  ...(i.variant && { variant: i.variant }),
+  ...(i.color && { color: i.color }),
+  ...(i.footSize && { footSize: i.footSize }),
+})
 
 type State = {
   items: CartItem[]
+  /** Account the persisted items belong to; null = added while signed out. */
+  ownerId: number | null
   isLoading: boolean
-  add: (product: any, qty?: number, variant?: { type: 'size' | 'model' | 'color' | 'footSize'; value: string }, color?: string, footSize?: string) => Promise<void>
+  add: (product: Product, qty?: number, variant?: Variant, color?: string, footSize?: string) => Promise<void>
+  setQty: (id: string, qty: number) => Promise<void>
   remove: (id: string) => Promise<void>
   clear: () => Promise<void>
-  clearFrontendOnly: () => void // Clear only frontend state, keep backend
+  /** On logout: forget the cart locally, keep it on the server for next login. */
+  clearFrontendOnly: () => void
   loadFromBackend: () => Promise<void>
   syncToBackend: () => Promise<void>
 }
 
-const useCart = create<State>((set, get) => ({
-  items: [],
-  isLoading: false,
-  
-  // Load cart from backend
-  loadFromBackend: async () => {
-    const { isAuthenticated } = useAuthStore.getState()
-    if (!isAuthenticated) {
-      set({ items: [] })
-      return
-    }
+const canSync = () => {
+  const { user, token } = useAuthStore.getState()
+  return !!token && user?.role === 'user'
+}
 
-    set({ isLoading: true })
-    try {
-      const res = await API.get('/cart')
-      const backendItems = Array.isArray(res.data.items) ? res.data.items : []
-      
-      if (backendItems.length === 0) {
-        set({ items: [], isLoading: false })
-        return
-      }
-      
-      // Fetch product details for each cart item
-      const productsRes = await API.get('/products')
-      const products = productsRes.data
-      
-      const items: CartItem[] = backendItems
-        .map((item: any) => {
-          const product = products.find((p: any) => p.id === item.productId)
-          if (!product) {
-            console.warn(`Product ${item.productId} not found, skipping cart item`)
-            return null
+const useCart = create<State>()(
+  persist(
+    (set, get) => ({
+      items: [],
+      ownerId: null,
+      isLoading: false,
+
+      loadFromBackend: async () => {
+        const { user } = useAuthStore.getState()
+        if (!canSync() || !user) return
+
+        set({ isLoading: true })
+        try {
+          const [cartRes, productsRes] = await Promise.all([API.get('/cart'), API.get<Product[]>('/products')])
+          const products = new Map(productsRes.data.map((p) => [p.id, p]))
+          const serverLines: StoredLine[] = Array.isArray(cartRes.data.items) ? cartRes.data.items : []
+
+          // Lines added while signed out are merged into the account's cart.
+          const { items: local, ownerId } = get()
+          const guestLines = ownerId === null ? local.map(toLine) : []
+
+          const merged = new Map<string, CartItem>()
+          for (const line of [...serverLines, ...guestLines]) {
+            const product = products.get(line.productId)
+            if (!product) continue // product was deleted
+            const id = lineId(product.id, line.variant, line.color, line.footSize)
+            const existing = merged.get(id)
+            merged.set(id, {
+              id,
+              product, // always use fresh product data (price may have changed)
+              qty: Math.min(MAX_QTY, (existing?.qty ?? 0) + line.qty),
+              variant: line.variant,
+              color: line.color,
+              footSize: line.footSize,
+            })
           }
-          const variant = item.variant || undefined
-          const color = item.color || undefined
-          const footSize = item.footSize || undefined
+
+          set({ items: [...merged.values()], ownerId: user.id, isLoading: false })
+          if (guestLines.length > 0) await get().syncToBackend()
+        } catch (error) {
+          console.error('Failed to load cart:', error)
+          set({ isLoading: false })
+        }
+      },
+
+      syncToBackend: async () => {
+        if (!canSync()) return
+        try {
+          await API.put('/cart', { items: get().items.map(toLine) })
+        } catch (error) {
+          console.error('Failed to sync cart:', error)
+        }
+      },
+
+      add: async (product, qty = 1, variant, color, footSize) => {
+        const id = lineId(product.id, variant, color, footSize)
+        set((state) => {
+          const exists = state.items.some((i) => i.id === id)
           return {
-            id: getCartItemId(product.id, variant, color, footSize),
-            product,
-            qty: item.qty || 1,
-            variant,
-            color,
-            footSize,
+            items: exists
+              ? state.items.map((i) => (i.id === id ? { ...i, qty: Math.min(MAX_QTY, i.qty + qty) } : i))
+              : [...state.items, { id, product, qty: Math.min(MAX_QTY, qty), variant, color, footSize }],
           }
         })
-        .filter((item: CartItem | null): item is CartItem => item !== null)
-      
-      set({ items, isLoading: false })
-    } catch (error: any) {
-      console.error('Failed to load cart:', error)
-      // If 401, user is not authenticated, clear cart
-      if (error.response?.status === 401) {
-        set({ items: [], isLoading: false })
-      } else {
-        set({ isLoading: false })
-      }
-    }
-  },
+        await get().syncToBackend()
+      },
 
-  // Sync cart to backend
-  syncToBackend: async () => {
-    const { isAuthenticated, user } = useAuthStore.getState()
-    if (!isAuthenticated || user?.role === 'admin') {
-      // Don't sync cart for admins
-      return
-    }
+      setQty: async (id, qty) => {
+        if (qty < 1) return get().remove(id)
+        set((state) => ({ items: state.items.map((i) => (i.id === id ? { ...i, qty: Math.min(MAX_QTY, qty) } : i)) }))
+        await get().syncToBackend()
+      },
 
-    const { items } = get()
-    try {
-      await API.put('/cart', {
-        items: items.map(item => ({
-          productId: item.product.id,
-          qty: item.qty,
-          price: item.product.price,
-          variant: item.variant,
-          color: item.color,
-          footSize: item.footSize,
-        })),
-      })
-    } catch (error: any) {
-      console.error('Failed to sync cart:', error)
-      // Don't throw, just log the error
-    }
-  },
+      remove: async (id) => {
+        set((state) => ({ items: state.items.filter((i) => i.id !== id) }))
+        await get().syncToBackend()
+      },
 
-  add: async (
-    product, 
-    qty = 1, 
-    variant?: { type: 'size' | 'model' | 'color' | 'footSize'; value: string },
-    color?: string,
-    footSize?: string
-  ) => {
-    set((state) => {
-      const itemId = getCartItemId(product.id, variant, color, footSize)
-      const exists = state.items.find(i => i.id === itemId)
-      
-      let newItems: CartItem[]
-      if (exists) {
-        newItems = state.items.map(i => 
-          i.id === itemId
-            ? { ...i, qty: i.qty + qty } 
-            : i
-        )
-      } else {
-        newItems = [...state.items, { id: itemId, product, qty, variant, color, footSize }]
-      }
-      return { items: newItems }
-    })
-    
-    // Sync to backend
-    await get().syncToBackend()
-  },
+      clear: async () => {
+        set({ items: [] })
+        if (canSync()) {
+          try {
+            await API.post('/cart/clear')
+          } catch (error) {
+            console.error('Failed to clear cart on server:', error)
+          }
+        }
+      },
 
-  remove: async (id: string) => {
-    set((state) => ({ items: state.items.filter(i => i.id !== id) }))
-    
-    // Sync to backend
-    await get().syncToBackend()
-  },
-
-  clear: async () => {
-    set({ items: [] })
-    
-    // Clear on backend
-    const { isAuthenticated } = useAuthStore.getState()
-    if (isAuthenticated) {
-      try {
-        await API.post('/cart/clear')
-      } catch (error) {
-        console.error('Failed to clear cart on backend:', error)
-      }
-    }
-  },
-
-  clearFrontendOnly: () => {
-    // Clear only frontend state, keep cart in backend for next login
-    set({ items: [] })
-  },
-}))
+      clearFrontendOnly: () => set({ items: [], ownerId: null }),
+    }),
+    {
+      name: 'cart-storage',
+      storage: createJSONStorage(() => localStorage),
+      partialize: (s) => ({ items: s.items, ownerId: s.ownerId }),
+    },
+  ),
+)
 
 export default useCart

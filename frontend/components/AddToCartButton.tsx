@@ -1,8 +1,9 @@
 'use client'
 import { useState } from 'react'
 import useCart from '../lib/store'
+import type { Product } from '../lib/types'
 
-export default function AddToCartButton({ product }: { product: any }) {
+export default function AddToCartButton({ product }: { product: Product }) {
   const add = useCart(s => s.add)
   const [qty, setQty] = useState(1)
   const [added, setAdded] = useState(false)
@@ -21,15 +22,12 @@ export default function AddToCartButton({ product }: { product: any }) {
   const handleAdd = () => {
     // Validate variant selection
     if (productType === 'CLOTHING' && !selectedSize) {
-      alert('Please select a size')
       return
     }
     if (productType === 'PHONE_CASE' && !selectedModel) {
-      alert('Please select an iPhone model')
       return
     }
     if (requiresFootSize && !selectedFootSize) {
-      alert('Please select a foot size')
       return
     }
 
@@ -151,6 +149,7 @@ export default function AddToCartButton({ product }: { product: any }) {
         <div className="flex items-center border border-gray-300 rounded-lg overflow-hidden">
           <button
             onClick={() => qty > 1 && setQty(qty - 1)}
+            aria-label="Decrease quantity"
             className="px-3 py-2 text-gray-600 hover:bg-gray-100 transition-colors"
             disabled={qty <= 1}
           >
@@ -158,16 +157,19 @@ export default function AddToCartButton({ product }: { product: any }) {
           </button>
           <input 
             type="number" 
-            min={1} 
+            min={1}
+            max={99}
+            aria-label="Quantity"
             value={qty} 
             onChange={e => {
               const val = Number(e.target.value)
-              if (val >= 1) setQty(val)
+              if (Number.isInteger(val) && val >= 1 && val <= 99) setQty(val)
             }}
-            className="w-16 px-2 py-2 text-center border-0 focus:ring-0 focus:outline-none" 
+            className="w-16 px-2 py-2 text-center border-0 focus:ring-0 focus:outline-hidden" 
           />
           <button
-            onClick={() => setQty(qty + 1)}
+            onClick={() => setQty(Math.min(99, qty + 1))}
+            aria-label="Increase quantity"
             className="px-3 py-2 text-gray-600 hover:bg-gray-100 transition-colors"
           >
             +
@@ -187,6 +189,19 @@ export default function AddToCartButton({ product }: { product: any }) {
           {added ? '✓ Added to Cart!' : 'Add to Cart'}
         </button>
       </div>
+      {!canAddToCart && (
+        <p className="text-sm text-gray-500">
+          Please choose {[
+            productType === 'CLOTHING' && !selectedSize && 'a size',
+            productType === 'PHONE_CASE' && !selectedModel && 'an iPhone model',
+            requiresFootSize && !selectedFootSize && 'a foot size',
+          ]
+            .filter(Boolean)
+            .join(' and ')}{' '}
+          first.
+        </p>
+      )}
+      <p className="sr-only" aria-live="polite">{added ? `${product.name} added to cart` : ''}</p>
     </div>
   )
 }

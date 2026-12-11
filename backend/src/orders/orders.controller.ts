@@ -1,69 +1,61 @@
-import { Body, Controller, Get, Param, Patch, Post, Put, Delete, UseGuards, Request } from '@nestjs/common';
-import { OrdersService } from './orders.service';
+import { Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import type { AuthUser } from '../auth/auth.types';
+import { AdminOnly } from '../auth/decorators/admin-only.decorator';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { AdminCreateOrderDto, AdminUpdateOrderDto, UpdateOrderStatusDto } from './dto/admin-order.dto';
 import { CreateOrderDto } from './dto/create-order.dto';
-import { UpdateOrderDto } from './dto/update-order.dto';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
-import { RolesGuard } from '../auth/roles.guard';
-import { Roles } from '../auth/roles.decorator';
+import { OrdersService } from './orders.service';
 
 @Controller('orders')
 export class OrdersController {
-  constructor(
-    private readonly ordersService: OrdersService
-  ) {}
+  constructor(private readonly ordersService: OrdersService) {}
 
   @UseGuards(JwtAuthGuard)
   @Post()
-  async create(@Body() body: any, @Request() req: any) {
-    // User must be authenticated to place an order
-    // Set userId from authenticated user
-    body.userId = req.user.id;
-    return this.ordersService.create(body);
-  }
-
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('admin')
-  @Post('admin/create')
-  createOrder(@Body() createOrderDto: CreateOrderDto) {
-    return this.ordersService.createOrder(createOrderDto);
-  }
-
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('admin')
-  @Get('admin/all')
-  getAll() {
-    return this.ordersService.findAll();
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {
+    return this.ordersService.create(user.id, dto);
   }
 
   @UseGuards(JwtAuthGuard)
   @Get('my-orders')
-  getMyOrders(@Request() req: any) {
-    const userId = req.user.id;
-    return this.ordersService.findByUserId(userId);
+  myOrders(@CurrentUser() user: AuthUser) {
+    return this.ordersService.findByUserId(user.id);
   }
 
+  @AdminOnly()
+  @Post('admin/create')
+  createByAdmin(@Body() dto: AdminCreateOrderDto) {
+    return this.ordersService.createByAdmin(dto);
+  }
+
+  @AdminOnly()
+  @Get('admin/all')
+  findAll() {
+    return this.ordersService.findAll();
+  }
+
+  @UseGuards(JwtAuthGuard)
   @Get(':id')
-  getOne(@Param('id') id: string) {
-    return this.ordersService.findOne(Number(id));
+  findOne(@Param('id', ParseIntPipe) id: number, @CurrentUser() user: AuthUser) {
+    return this.ordersService.findOneFor(id, user);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('admin')
+  @AdminOnly()
   @Put(':id')
-  update(@Param('id') id: string, @Body() updateOrderDto: UpdateOrderDto) {
-    return this.ordersService.update(Number(id), updateOrderDto);
+  update(@Param('id', ParseIntPipe) id: number, @Body() dto: AdminUpdateOrderDto) {
+    return this.ordersService.update(id, dto);
   }
 
+  @AdminOnly()
   @Patch(':id')
-  updateStatus(@Param('id') id: string, @Body('status') status: string) {
-    return this.ordersService.updateStatus(Number(id), status);
+  updateStatus(@Param('id', ParseIntPipe) id: number, @Body() { status }: UpdateOrderStatusDto) {
+    return this.ordersService.updateStatus(id, status);
   }
 
-  @UseGuards(JwtAuthGuard, RolesGuard)
-  @Roles('admin')
+  @AdminOnly()
   @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.ordersService.remove(Number(id));
+  remove(@Param('id', ParseIntPipe) id: number) {
+    return this.ordersService.remove(id);
   }
 }
-

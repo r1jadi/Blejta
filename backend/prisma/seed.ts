@@ -1,60 +1,53 @@
-import { PrismaClient } from '@prisma/client';
-const prisma = new PrismaClient();
+/**
+ * Development seed: an admin, a test customer and a couple of demo products.
+ * Safe to run repeatedly. Override the default passwords with SEED_ADMIN_PASSWORD / SEED_USER_PASSWORD.
+ */
+import 'dotenv/config';
+import { PrismaPg } from '@prisma/adapter-pg';
+import * as bcrypt from 'bcryptjs';
+import { PrismaClient } from '../src/generated/prisma/client';
 
-// Simple bcrypt hash function (or use bcrypt package if available)
-async function hashPassword(password: string): Promise<string> {
-  const bcrypt = require('bcrypt');
-  return bcrypt.hash(password, 10);
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL! }) });
+
+async function upsertUser(email: string, name: string, role: 'admin' | 'user', password: string) {
+  await prisma.user.upsert({
+    where: { email },
+    update: {},
+    create: { email, name, role, password: await bcrypt.hash(password, 12) },
+  });
+  console.log(`✔ ${role}: ${email}`);
 }
 
 async function main() {
-  // Create admin user
-  const adminPassword = await hashPassword('admin123');
-  const admin = await prisma.user.upsert({
-    where: { email: 'admin@blejta.local' },
-    update: {},
-    create: {
-      email: 'admin@blejta.local',
-      password: adminPassword,
-      name: 'Admin User',
-      role: 'admin',
-    },
-  });
-  console.log('✅ Admin user created:', admin.email, '(password: admin123)');
+  if (process.env.NODE_ENV === 'production' && !process.env.SEED_ADMIN_PASSWORD) {
+    throw new Error('Refusing to seed default passwords in production. Set SEED_ADMIN_PASSWORD.');
+  }
 
-  // Create sample user
-  const userPassword = await hashPassword('user123');
-  const user = await prisma.user.upsert({
-    where: { email: 'user@example.com' },
-    update: {},
-    create: {
-      email: 'user@example.com',
-      password: userPassword,
-      name: 'Test User',
-      role: 'user',
-    },
-  });
-  console.log('✅ Test user created:', user.email, '(password: user123)');
+  await upsertUser('admin@blejta.local', 'Admin User', 'admin', process.env.SEED_ADMIN_PASSWORD ?? 'admin123');
+  await upsertUser('user@example.com', 'Test User', 'user', process.env.SEED_USER_PASSWORD ?? 'user1234');
 
-  // Create products
-  await prisma.product.createMany({
-    data: [
-      {
-        name: 'Wireless Earbuds',
-        price: 19.99,
-        description: 'High-quality earbuds for tech lovers',
-        images: ["/demo/earbuds1.jpg"]
-      },
-      {
-        name: 'Mini LED Lamp',
-        price: 9.49,
-        description: 'Compact LED lamp for room décor',
-        images: ["/demo/lamp.jpg"]
-      }
-    ]
-  });
-  console.log('✅ Products created');
-  console.log('✅ Seed data created');
+  if ((await prisma.product.count()) === 0) {
+    await prisma.product.createMany({
+      data: [
+        {
+          name: 'Wireless Earbuds',
+          price: 19.99,
+          description: 'High-quality earbuds for tech lovers',
+          images: ['/placeholder.svg'],
+        },
+        {
+          name: 'Classic T-Shirt',
+          price: 12.5,
+          description: '100% cotton, everyday fit',
+          images: ['/placeholder.svg'],
+          productType: 'CLOTHING',
+          availableSizes: ['S', 'M', 'L', 'XL'],
+          availableColors: ['Black', 'White'],
+        },
+      ],
+    });
+    console.log('✔ demo products');
+  }
 }
 
 main()
@@ -62,6 +55,4 @@ main()
     console.error(e);
     process.exit(1);
   })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+  .finally(() => prisma.$disconnect());

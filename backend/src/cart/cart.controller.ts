@@ -1,25 +1,28 @@
-import { Controller, Get, Put, Post, Body, UseGuards, Request } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Post, Put, UseGuards } from '@nestjs/common';
+import type { AuthUser } from '../auth/auth.types';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { CartService } from './cart.service';
 import { UpdateCartDto } from './dto/update-cart.dto';
-import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
-@Controller('cart')
 @UseGuards(JwtAuthGuard)
+@Controller('cart')
 export class CartController {
   constructor(private readonly cartService: CartService) {}
 
   @Get()
-  async getCart(@Request() req) {
-    return this.cartService.getCart(req.user.id);
+  getCart(@CurrentUser() user: AuthUser) {
+    return this.cartService.getCart(user.id);
   }
 
   @Put()
-  async updateCart(@Request() req, @Body() updateCartDto: UpdateCartDto) {
-    return this.cartService.updateCart(req.user.id, updateCartDto);
+  updateCart(@CurrentUser() user: AuthUser, @Body() dto: UpdateCartDto) {
+    return this.cartService.updateCart(user.id, dto);
   }
 
   @Post('clear')
-  async clearCart(@Request() req) {
-    return this.cartService.clearCart(req.user.id);
+  @HttpCode(HttpStatus.OK)
+  clearCart(@CurrentUser() user: AuthUser) {
+    return this.cartService.clearCart(user.id);
   }
 }

@@ -1,49 +1,70 @@
 'use client'
 import { useEffect, useState, use } from 'react'
 import Link from 'next/link'
-import API from '../../../lib/api'
+import API, { getErrorMessage } from '../../../lib/api'
+import useCart from '../../../lib/store'
+import AuthGuard from '../../../components/AuthGuard'
+import type { Order } from '../../../lib/types'
 
-interface Order {
-  id: number
-  name: string
-  phone: string
-  address: string
-  total: number
-  paymentMethod: string
-  paymentStatus: string
-  status: string
-  createdAt: string
+export default function SuccessPage({ params }: { params: Promise<{ id: string }> }) {
+  const { id } = use(params)
+  return (
+    <AuthGuard>
+      <Success id={id} />
+    </AuthGuard>
+  )
 }
 
-export default function Success({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params)
+function Success({ id }: { id: string }) {
+  const clear = useCart((s) => s.clear)
   const [order, setOrder] = useState<Order | null>(null)
+  const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchOrder()
-  }, [id])
-
-  async function fetchOrder() {
-    try {
-      const res = await API.get(`/orders/${id}`)
-      setOrder(res.data)
-    } catch (err) {
-      console.error('Error fetching order:', err)
-    } finally {
-      setLoading(false)
+    let cancelled = false
+    ;(async () => {
+      try {
+        // Returning from a 3-D Secure redirect: Stripe appends ?payment_intent=...&redirect_status=...
+        const query = new URLSearchParams(window.location.search)
+        const intentId = query.get('payment_intent')
+        if (intentId && query.get('redirect_status') === 'succeeded') {
+          await API.post('/payments/confirm', { paymentIntentId: intentId }).catch(() => {})
+          await clear()
+        }
+        const res = await API.get<Order>(`/orders/${id}`)
+        if (!cancelled) setOrder(res.data)
+      } catch (err) {
+        if (!cancelled) setError(getErrorMessage(err, 'We could not load this order.'))
+      } finally {
+        if (!cancelled) setLoading(false)
+      }
+    })()
+    return () => {
+      cancelled = true
     }
-  }
+  }, [id, clear])
 
   if (loading) {
     return (
-      <div className="max-w-2xl mx-auto text-center py-16">
+      <div className="max-w-2xl mx-auto text-center py-16" role="status">
         <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary-600 mx-auto"></div>
       </div>
     )
   }
 
-  const isCashOnDelivery = order?.paymentMethod === 'cash_on_delivery'
+  if (error || !order) {
+    return (
+      <div className="max-w-2xl mx-auto text-center py-16">
+        <p className="text-gray-700 mb-6">{error ?? 'Order not found.'}</p>
+        <Link href="/orders" className="text-primary-600 hover:text-primary-700 font-medium">View my orders</Link>
+      </div>
+    )
+  }
+
+  const isCashOnDelivery = order.paymentMethod === 'cash_on_delivery'
+  const isPaid = order.paymentStatus === 'succeeded'
+  const paymentFailed = order.paymentStatus === 'failed' || order.paymentStatus === 'canceled'
 
   return (
     <div className="max-w-2xl mx-auto">
@@ -57,7 +78,7 @@ export default function Success({ params }: { params: Promise<{ id: string }> })
           
           <h1 className="text-3xl font-bold text-gray-900 mb-4">Order Placed Successfully!</h1>
           <p className="text-lg text-gray-600 mb-2">
-            Your order <span className="font-semibold text-primary-600">#{id}</span> has been confirmed.
+            Your order <span className="font-semibold text-primary-600">#{id}</span> has been received.
           </p>
         </div>
 
@@ -112,6 +133,7 @@ export default function Success({ params }: { params: Promise<{ id: string }> })
                   {order.paymentStatus === 'succeeded' && '✓ Paid'}
                   {order.paymentStatus === 'cash_on_delivery' && 'Pay on Delivery'}
                   {order.paymentStatus === 'pending' && 'Pending'}
+                  {paymentFailed && 'Failed'}
                 </span>
               </div>
             </div>
@@ -133,7 +155,7 @@ export default function Success({ params }: { params: Promise<{ id: string }> })
               </div>
             </div>
           </div>
-        ) : (
+        ) : isPaid ? (
           <div className="bg-green-50 border border-green-200 rounded-lg p-4 mb-8">
             <div className="flex items-start gap-3">
               <div className="text-2xl">✓</div>
@@ -144,6 +166,20 @@ export default function Success({ params }: { params: Promise<{ id: string }> })
                 </p>
               </div>
             </div>
+          </div>
+        ) : paymentFailed ? (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-8" role="alert">
+            <h3 className="font-semibold text-red-900 mb-1">Payment Not Completed</h3>
+            <p className="text-sm text-red-800">
+              Your card payment did not go through, so this order has not been paid. Please try again from your cart, or choose cash on delivery.
+            </p>
+          </div>
+        ) : (
+          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-8">
+            <h3 className="font-semibold text-yellow-900 mb-1">Payment Processing</h3>
+            <p className="text-sm text-yellow-800">
+              We are waiting for confirmation from your bank. This usually takes a few seconds; refresh this page or check My Orders.
+            </p>
           </div>
         )}
 

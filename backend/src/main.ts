@@ -1,29 +1,37 @@
+import { Logger, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { NestFactory } from '@nestjs/core';
+import helmet from 'helmet';
 import { AppModule } from './app.module';
-import { Logger } from '@nestjs/common';
-import { json, raw } from 'express';
 
 async function bootstrap() {
+  // rawBody keeps the unparsed request body on req.rawBody, needed to verify Stripe webhook signatures.
+  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const config = app.get(ConfigService);
   const logger = new Logger('Bootstrap');
-  try {
-    const app = await NestFactory.create(AppModule, { 
-      cors: true,
-      rawBody: true, // Enable raw body for Stripe webhooks
-    });
-    
-    // Use raw body parser for Stripe webhook endpoint
-    app.use('/payments/webhook', raw({ type: 'application/json' }));
-    
-    // Use JSON parser for all other routes
-    app.use(json());
-    
-    // ValidationPipe removed temporarily - install class-validator to enable
-    // app.useGlobalPipes(new ValidationPipe({ whitelist: true }));
-    await app.listen(7058);
-    logger.log('🚀 Backend running at http://localhost:7058');
-  } catch (error) {
-    logger.error('Failed to start application', error);
-    process.exit(1);
-  }
+
+  app.use(helmet());
+
+  const origins = [
+    config.get<string>('FRONTEND_URL'),
+    ...config.get<string>('CORS_ORIGINS', '').split(','),
+  ]
+    .map((o) => o?.trim())
+    .filter(Boolean);
+  app.enableCors({ origin: origins });
+
+  app.useGlobalPipes(
+    new ValidationPipe({
+      whitelist: true, // strip properties without decorators
+      forbidNonWhitelisted: true, // ...and reject requests that send them
+      transform: true,
+    }),
+  );
+  app.enableShutdownHooks();
+
+  const port = config.get<number>('PORT', 7058);
+  await app.listen(port);
+  logger.log(`Backend running at http://localhost:${port} (CORS: ${origins.join(', ')})`);
 }
+
 bootstrap();

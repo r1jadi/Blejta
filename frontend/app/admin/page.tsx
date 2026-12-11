@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import AuthGuard from '../../components/AuthGuard'
-import API from '../../lib/api'
+import API, { getErrorMessage } from '../../lib/api'
 
 function getStatusColor(status: string) {
   switch (status.toLowerCase()) {
@@ -288,7 +288,7 @@ export default function Admin() {
       // Clear success message after 3 seconds
       setTimeout(() => setSubmitSuccess(false), 3000)
     } catch (error: any) {
-      setSubmitError(error.response?.data?.message || error.message || 'Failed to create product')
+      setSubmitError(getErrorMessage(error, 'Failed to create product'))
     } finally {
       setSubmitting(false)
     }
@@ -396,9 +396,9 @@ export default function Admin() {
       }
 
       // Add color (available for all product types)
-      if (editForm.availableColors.length > 0) {
-        payload.availableColors = editForm.availableColors
-      }
+      // Always send these so unticking every option actually clears it.
+      payload.availableColors = editForm.availableColors
+      payload.requiresFootSize = editForm.requiresFootSize
 
       // Add foot size if required
       if (editForm.requiresFootSize) {
@@ -420,7 +420,7 @@ export default function Admin() {
       // Clear success message after 3 seconds
       setTimeout(() => setUpdateSuccess(false), 3000)
     } catch (error: any) {
-      setUpdateError(error.response?.data?.message || error.message || 'Failed to update product')
+      setUpdateError(getErrorMessage(error, 'Failed to update product'))
     } finally {
       setUpdating(false)
     }
@@ -449,7 +449,7 @@ export default function Admin() {
       // Refresh products list
       await fetchProducts()
     } catch (error: any) {
-      setDeleteError(error.response?.data?.message || error.message || 'Failed to delete product')
+      setDeleteError(getErrorMessage(error, 'Failed to delete product'))
     } finally {
       setDeleting(false)
     }
@@ -469,8 +469,8 @@ export default function Admin() {
       if (!userForm.email.trim()) {
         throw new Error('Email is required')
       }
-      if (!userForm.password || userForm.password.length < 6) {
-        throw new Error('Password must be at least 6 characters')
+      if (!userForm.password || userForm.password.length < 8) {
+        throw new Error('Password must be at least 8 characters')
       }
 
       await API.post('/users', userForm)
@@ -487,7 +487,7 @@ export default function Admin() {
       
       setTimeout(() => setUserSubmitSuccess(false), 3000)
     } catch (error: any) {
-      setUserSubmitError(error.response?.data?.message || error.message || 'Failed to create user')
+      setUserSubmitError(getErrorMessage(error, 'Failed to create user'))
     } finally {
       setUserSubmitting(false)
     }
@@ -541,8 +541,8 @@ export default function Admin() {
 
       // Only include password if it was changed
       if (userEditForm.password) {
-        if (userEditForm.password.length < 6) {
-          throw new Error('Password must be at least 6 characters')
+        if (userEditForm.password.length < 8) {
+          throw new Error('Password must be at least 8 characters')
         }
         payload.password = userEditForm.password
       }
@@ -556,7 +556,7 @@ export default function Admin() {
       
       setTimeout(() => setUserUpdateSuccess(false), 3000)
     } catch (error: any) {
-      setUserUpdateError(error.response?.data?.message || error.message || 'Failed to update user')
+      setUserUpdateError(getErrorMessage(error, 'Failed to update user'))
     } finally {
       setUserUpdating(false)
     }
@@ -584,7 +584,7 @@ export default function Admin() {
       
       await fetchUsers()
     } catch (error: any) {
-      setUserDeleteError(error.response?.data?.message || error.message || 'Failed to delete user')
+      setUserDeleteError(getErrorMessage(error, 'Failed to delete user'))
     } finally {
       setUserDeleting(false)
     }
@@ -641,7 +641,7 @@ export default function Admin() {
       
       setTimeout(() => setOrderSubmitSuccess(false), 3000)
     } catch (error: any) {
-      setOrderSubmitError(error.response?.data?.message || error.message || 'Failed to create order')
+      setOrderSubmitError(getErrorMessage(error, 'Failed to create order'))
     } finally {
       setOrderSubmitting(false)
     }
@@ -724,7 +724,7 @@ export default function Admin() {
       
       setTimeout(() => setOrderUpdateSuccess(false), 3000)
     } catch (error: any) {
-      setOrderUpdateError(error.response?.data?.message || error.message || 'Failed to update order')
+      setOrderUpdateError(getErrorMessage(error, 'Failed to update order'))
     } finally {
       setOrderUpdating(false)
     }
@@ -752,7 +752,7 @@ export default function Admin() {
       
       await fetchOrders()
     } catch (error: any) {
-      setOrderDeleteError(error.response?.data?.message || error.message || 'Failed to delete order')
+      setOrderDeleteError(getErrorMessage(error, 'Failed to delete order'))
     } finally {
       setOrderDeleting(false)
     }
@@ -1019,14 +1019,14 @@ export default function Admin() {
                                     <>
                                       <span>💵</span>
                                       <span>Cash on Delivery</span>
-                                      <span className="ml-2 px-2 py-0.5 bg-blue-100 text-blue-800 text-xs rounded">COD</span>
+                                      <span className="ml-2 px-2 py-0.5 bg-blue-100 text-blue-800 text-xs rounded-sm">COD</span>
                                     </>
                                   ) : (
                                     <>
                                       <span>💳</span>
                                       <span>Card</span>
                                       {o.paymentStatus === 'succeeded' && (
-                                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded">Paid</span>
+                                        <span className="ml-2 px-2 py-0.5 bg-green-100 text-green-800 text-xs rounded-sm">Paid</span>
                                       )}
                                     </>
                                   )}
@@ -1066,7 +1066,7 @@ export default function Admin() {
 
             {/* Edit Order Modal */}
             {editingOrderId && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                 <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
                   <div className="p-6">
                     <div className="flex items-center justify-between mb-6">
@@ -1246,7 +1246,7 @@ export default function Admin() {
 
             {/* Delete Order Confirmation Modal */}
             {orderToDelete && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                 <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
                   <div className="p-6">
                     <h2 className="text-2xl font-bold text-gray-900 mb-4">Delete Order</h2>
@@ -1383,7 +1383,7 @@ export default function Admin() {
                                 }))
                               }
                             }}
-                            className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                            className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                           />
                           <span className="text-sm text-gray-700">{size}</span>
                         </label>
@@ -1425,7 +1425,7 @@ export default function Admin() {
                                 }))
                               }
                             }}
-                            className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                            className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                           />
                           <span className="text-sm text-gray-700">{model}</span>
                         </label>
@@ -1459,7 +1459,7 @@ export default function Admin() {
                                 }))
                               }
                             }}
-                            className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                            className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                           />
                           <span className="text-sm text-gray-700">{color}</span>
                         </label>
@@ -1523,7 +1523,7 @@ export default function Admin() {
                           availableFootSizes: e.target.checked ? prev.availableFootSizes : []
                         }))
                       }}
-                      className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                      className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                     />
                     <span className="text-sm font-medium text-gray-700">Requires Foot Size (EUROPE)</span>
                   </label>
@@ -1551,7 +1551,7 @@ export default function Admin() {
                                   }))
                                 }
                               }}
-                              className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                              className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                             />
                             <span className="text-sm text-gray-700">{size}</span>
                           </label>
@@ -1638,7 +1638,7 @@ export default function Admin() {
                     <div key={p.id} className="bg-white rounded-xl shadow-card overflow-hidden hover:shadow-card-hover transition-all">
                       <div className="aspect-square relative overflow-hidden bg-gray-100">
                         <img
-                          src={Array.isArray(p.images) && p.images[0] ? p.images[0] : '/placeholder.jpg'}
+                          src={Array.isArray(p.images) && p.images[0] ? p.images[0] : '/placeholder.svg'}
                           alt={p.name}
                           className="w-full h-full object-cover"
                         />
@@ -1655,14 +1655,14 @@ export default function Admin() {
                         <div className="flex gap-2">
                           <button
                             onClick={() => startEdit(p)}
-                            className="flex-1 bg-primary-600 text-white py-2.5 px-4 rounded-lg font-semibold hover:bg-primary-700 transition-colors shadow-sm hover:shadow-md"
+                            className="flex-1 bg-primary-600 text-white py-2.5 px-4 rounded-lg font-semibold hover:bg-primary-700 transition-colors shadow-xs hover:shadow-md"
                             type="button"
                           >
                             ✏️ Edit
                           </button>
                           <button
                             onClick={() => confirmDelete(p.id)}
-                            className="flex-1 bg-red-600 text-white py-2.5 px-4 rounded-lg font-semibold hover:bg-red-700 transition-colors shadow-sm hover:shadow-md"
+                            className="flex-1 bg-red-600 text-white py-2.5 px-4 rounded-lg font-semibold hover:bg-red-700 transition-colors shadow-xs hover:shadow-md"
                             type="button"
                           >
                             🗑️ Delete
@@ -1677,7 +1677,7 @@ export default function Admin() {
 
             {/* Edit Product Modal */}
             {editingProductId && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                 <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
                   <div className="p-6">
                     <div className="flex items-center justify-between mb-6">
@@ -1783,7 +1783,7 @@ export default function Admin() {
                                       }))
                                     }
                                   }}
-                                  className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                                  className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                                 />
                                 <span className="text-sm text-gray-700">{size}</span>
                               </label>
@@ -1825,7 +1825,7 @@ export default function Admin() {
                                       }))
                                     }
                                   }}
-                                  className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                                  className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                                 />
                                 <span className="text-sm text-gray-700">{model}</span>
                               </label>
@@ -1859,7 +1859,7 @@ export default function Admin() {
                                       }))
                                     }
                                   }}
-                                  className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                                  className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                                 />
                                 <span className="text-sm text-gray-700">{color}</span>
                               </label>
@@ -1923,7 +1923,7 @@ export default function Admin() {
                                 availableFootSizes: e.target.checked ? prev.availableFootSizes : []
                               }))
                             }}
-                            className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                            className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                           />
                           <span className="text-sm font-medium text-gray-700">Requires Foot Size (EUROPE)</span>
                         </label>
@@ -1951,7 +1951,7 @@ export default function Admin() {
                                         }))
                                       }
                                     }}
-                                    className="w-4 h-4 text-primary-600 border-gray-300 rounded focus:ring-primary-500"
+                                    className="w-4 h-4 text-primary-600 border-gray-300 rounded-sm focus:ring-primary-500"
                                   />
                                   <span className="text-sm text-gray-700">{size}</span>
                                 </label>
@@ -2030,7 +2030,7 @@ export default function Admin() {
 
             {/* Delete Confirmation Modal */}
             {productToDelete && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                 <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
                   <div className="p-6">
                     <h2 className="text-2xl font-bold text-gray-900 mb-4">Delete Product</h2>
@@ -2113,10 +2113,10 @@ export default function Admin() {
                     value={userForm.password}
                     onChange={(e) => setUserForm(prev => ({ ...prev, password: e.target.value }))}
                     className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                    minLength={6}
+                    minLength={8}
                     required
                   />
-                  <p className="mt-1 text-xs text-gray-500">Minimum 6 characters</p>
+                  <p className="mt-1 text-xs text-gray-500">Minimum 8 characters</p>
                 </div>
 
                 <div>
@@ -2229,7 +2229,7 @@ export default function Admin() {
 
             {/* Edit User Modal */}
             {editingUserId && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                 <div className="bg-white rounded-xl shadow-xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
                   <div className="p-6">
                     <div className="flex items-center justify-between mb-6">
@@ -2281,9 +2281,9 @@ export default function Admin() {
                           value={userEditForm.password}
                           onChange={(e) => setUserEditForm(prev => ({ ...prev, password: e.target.value }))}
                           className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-primary-500 focus:border-primary-500"
-                          minLength={6}
+                          minLength={8}
                         />
-                        <p className="mt-1 text-xs text-gray-500">Minimum 6 characters if changing</p>
+                        <p className="mt-1 text-xs text-gray-500">Minimum 8 characters if changing</p>
                       </div>
 
                       <div>
@@ -2337,7 +2337,7 @@ export default function Admin() {
 
             {/* Delete User Confirmation Modal */}
             {userToDelete && (
-              <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+              <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
                 <div className="bg-white rounded-xl shadow-xl max-w-md w-full">
                   <div className="p-6">
                     <h2 className="text-2xl font-bold text-gray-900 mb-4">Delete User</h2>

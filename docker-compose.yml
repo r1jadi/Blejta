@@ -1,54 +1,67 @@
+# Production-style stack. Copy .env.example to .env and fill in the secrets first:
+#   docker compose up --build -d
+# Demo data (from your machine): cd backend && DATABASE_URL=postgresql://blejta:<password>@localhost:5433/blejta npm run seed
 services:
   postgres:
-    image: postgres:16
-    container_name: blejta-postgres
-    restart: always
+    image: postgres:18-alpine
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-      POSTGRES_DB: blejta
+      POSTGRES_USER: ${POSTGRES_USER:-blejta}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-blejta}
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - postgres_data:/var/lib/postgresql
+    # Only reachable from this machine (5433 avoids clashing with a locally installed Postgres).
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
 
   backend:
     build: ./backend
-    container_name: blejta-backend
-    restart: always
+    restart: unless-stopped
     depends_on:
-      - postgres
+      postgres:
+        condition: service_healthy
     environment:
-      DATABASE_URL: "postgresql://postgres:postgres@postgres:5432/blejta?schema=public"
+      NODE_ENV: production
       PORT: 7058
-      JWT_SECRET: "cd019e259c12b06fc00cfb1c9f512462ce083256cd8dd0c6ec1904e2b1bbb894ae8c37931ca4cbb4cae9fc24021a26faef648ad252fcfb4bc1796d72e99b50af"
-      STRIPE_SECRET_KEY: "${STRIPE_SECRET_KEY:-sk_test_your_stripe_secret_key_here}"
-      STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:-whsec_your_webhook_secret_here}"
+      DATABASE_URL: postgresql://${POSTGRES_USER:-blejta}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-blejta}?schema=public
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (at least 32 random characters)}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:3000}
+      SHIPPING_COST: ${SHIPPING_COST:-0}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      EMAIL_SERVICE: ${EMAIL_SERVICE:-}
+      SENDGRID_API_KEY: ${SENDGRID_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      EMAIL_FROM: ${EMAIL_FROM:-noreply@example.com}
+      EMAIL_FROM_NAME: ${EMAIL_FROM_NAME:-Blejta}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
     ports:
       - "7058:7058"
-    volumes:
-      - ./backend:/app
-      - /app/node_modules
-    command: >
-      sh -c "npx prisma generate --schema=./prisma/schema.prisma && npm run start:dev"
 
   frontend:
-    build: ./frontend
-    container_name: blejta-frontend
-    restart: always
+    build:
+      context: ./frontend
+      args:
+        NEXT_PUBLIC_API_URL: ${PUBLIC_API_URL:-http://localhost:7058}
+        NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:-}
+    restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     environment:
-      NEXT_PUBLIC_API_URL: "http://localhost:7058"
-      NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "${NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY:-pk_test_your_stripe_publishable_key_here}"
-      API_URL_SERVER: "http://backend:7058"
-      DOCKER_ENV: "true"
+      # Server-side rendering talks to the backend over the Docker network.
+      API_URL_SERVER: http://backend:7058
     ports:
       - "3000:3000"
-    volumes:
-      - ./frontend:/app
-      - /app/node_modules
-      - /app/.next
 
 volumes:
   postgres_data:
