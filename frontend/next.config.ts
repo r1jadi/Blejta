@@ -9,8 +9,8 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // Self-contained server bundle for the production Docker image.
-  output: 'standalone',
+  // Self-contained server bundle for the Docker image. Vercel uses its own output format.
+  output: process.env.VERCEL ? undefined : 'standalone',
   poweredByHeader: false,
   images: {
     // Product images are URLs entered by admins, so any HTTPS host is allowed.

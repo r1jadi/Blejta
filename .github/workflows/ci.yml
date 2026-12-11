@@ -41,6 +41,34 @@ jobs:
       - run: npm run lint
       - run: npm run build
 
+  # Applies database migrations to production (Supabase) after the backend checks pass.
+  # Add the repository secret DIRECT_URL (Supabase session pooler, port 5432) to enable it.
+  migrate:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: backend
+    runs-on: ubuntu-latest
+    concurrency: production-migrations
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      DIRECT_URL: ${{ secrets.DIRECT_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Apply migrations
+        run: |
+          if [ -z "$DIRECT_URL" ]; then
+            echo "::notice::DIRECT_URL secret not set, skipping database migrations."
+            exit 0
+          fi
+          npx prisma migrate deploy
+
   docker:
     runs-on: ubuntu-latest
     steps:

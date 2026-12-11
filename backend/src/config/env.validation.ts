@@ -5,6 +5,10 @@ export const envValidationSchema = Joi.object({
   NODE_ENV: Joi.string().valid('development', 'production', 'test').default('development'),
   PORT: Joi.number().port().default(7058),
   DATABASE_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).required(),
+  // Only used by the Prisma CLI for migrations (see prisma.config.ts).
+  DIRECT_URL: Joi.string().uri({ scheme: ['postgres', 'postgresql'] }).allow('').optional(),
+  DB_POOL_MAX: Joi.number().integer().min(1).max(50).optional(),
+  TRUST_PROXY: Joi.string().valid('true', 'false').optional(),
   JWT_SECRET: Joi.string().min(32).required().messages({
     'string.min': 'JWT_SECRET must be at least 32 characters. Generate one with: node -e "console.log(require(\'crypto\').randomBytes(48).toString(\'hex\'))"',
   }),

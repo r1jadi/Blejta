@@ -59,6 +59,10 @@ npm run dev
 
 Override them with `SEED_ADMIN_PASSWORD` / `SEED_USER_PASSWORD`. The seed refuses to use default passwords when `NODE_ENV=production`.
 
+## Deploying (Vercel + Supabase)
+
+The frontend and the API deploy as two Vercel projects (root directories `frontend` and `backend`), with Supabase as the database. Follow the step-by-step guide in **[DEPLOYMENT.md](DEPLOYMENT.md)**.
+
 ## Running with Docker (production-style)
 
 ```bash
@@ -77,9 +81,12 @@ All backend settings are validated on boot: the API refuses to start if somethin
 | Variable                  | Where    | Notes                                                                 |
 | ------------------------- | -------- | --------------------------------------------------------------------- |
 | `DATABASE_URL`            | backend  | **Required.** PostgreSQL connection string                            |
+| `DIRECT_URL`              | backend  | Prisma CLI only (migrations/seed) when `DATABASE_URL` is pooled, e.g. Supabase |
 | `JWT_SECRET`              | backend  | **Required**, 32+ characters                                          |
 | `FRONTEND_URL`            | backend  | Used in reset emails and as the allowed CORS origin                   |
-| `CORS_ORIGINS`            | backend  | Extra allowed origins, comma-separated                                |
+| `CORS_ORIGINS`            | backend  | Extra allowed origins, comma-separated; `*` allowed for preview URLs  |
+| `DB_POOL_MAX`             | backend  | Connections per instance (default 10, or 3 on Vercel)                 |
+| `TRUST_PROXY`             | backend  | `true` behind a reverse proxy (automatic on Vercel)                   |
 | `SHIPPING_COST`           | backend  | Flat shipping fee in EUR (default `0`)                                |
 | `STRIPE_SECRET_KEY`       | backend  | Empty = card payments disabled                                        |
 | `STRIPE_WEBHOOK_SECRET`   | backend  | Needed to mark card orders as paid                                    |

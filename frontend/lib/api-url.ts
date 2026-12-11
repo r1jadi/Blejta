@@ -1,20 +1,15 @@
+const DEFAULT_API_URL = 'http://localhost:7058'
+
 /**
- * Get the API URL for the current context
- * - Server-side (SSR): uses Docker service name or localhost
- * - Client-side: uses NEXT_PUBLIC_API_URL (localhost for browser)
+ * Base URL of the backend API.
+ * - Browser: NEXT_PUBLIC_API_URL (inlined at build time).
+ * - Server rendering: API_URL_SERVER when the server reaches the API at a different address
+ *   (e.g. http://backend:7058 inside Docker); otherwise the same public URL (Vercel, local dev).
  */
 export function getApiUrl(): string {
-  // For server-side rendering (in Docker), use the service name
+  const publicUrl = process.env.NEXT_PUBLIC_API_URL || DEFAULT_API_URL
   if (typeof window === 'undefined') {
-    // Server-side: In Docker, use the service name 'backend'
-    // Check if API_URL_SERVER is set (Docker environment)
-    if (process.env.API_URL_SERVER) {
-      return process.env.API_URL_SERVER
-    }
-    // Fallback: try service name (works in Docker network)
-    // If not in Docker, this will fail and we'll use localhost
-    return 'http://backend:7058'
+    return process.env.API_URL_SERVER || publicUrl
   }
-  // Client-side: use public env var (accessible from browser)
-  return process.env.NEXT_PUBLIC_API_URL || 'http://localhost:7058'
+  return publicUrl
 }

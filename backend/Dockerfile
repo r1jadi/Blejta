@@ -4,10 +4,6 @@
 FROM node:22-alpine AS build
 WORKDIR /app
 
-# `prisma generate` runs on install and reads prisma.config.ts, which needs a DATABASE_URL.
-# Generating the client doesn't connect, so a placeholder is fine here.
-ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
-
 COPY package.json package-lock.json prisma.config.ts tsconfig.json nest-cli.json ./
 COPY prisma ./prisma
 RUN npm ci
